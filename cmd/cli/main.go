@@ -9,11 +9,15 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
+	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
+	"github.com/probewire/probewire/internal/diag"
 	"github.com/probewire/probewire/internal/discovery/lan"
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/models"
+	"github.com/probewire/probewire/internal/monitor"
 	"github.com/probewire/probewire/internal/version"
 )
 
@@ -29,6 +33,15 @@ func main() {
 	switch cmd {
 	case "version", "-v", "--version":
 		fmt.Printf("probewire v%s (%s) — OUI entries: %d\n", version.Version, version.Commit, eng.OUICount())
+
+	case "fingerprint":
+		det, err := eng.NetFP.Detect("")
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("ID:          %s\nAdapter:     %s\nCIDR:        %s\nGateway IP:  %s\nGateway MAC: %s\nWi-Fi SSID:  %s\nKnown:       %v\nName:        %s\nKept:        %v\nStore File:  %s\n",
+			det.ID, det.Adapter, det.CIDR, emptyDash(det.GatewayIP), emptyDash(det.GatewayMAC),
+			emptyDash(det.SSID), det.Known, emptyDash(det.Name), det.Keep, eng.NetFP.Path())
 
 	case "adapters":
 		adapters, err := eng.ListAdapters()
@@ -78,6 +91,99 @@ func main() {
 		}
 		fmt.Printf("Sent Wake-on-LAN magic packet to %s (%s:%d)\n", mac, *bcast, *port)
 
+	case "conflict":
+		fs := flag.NewFlagSet("conflict", flag.ExitOnError)
+		samples := fs.Int("samples", 5, "Number of ARP+ICMP samples (3-15)")
+		winEvents := fs.Bool("win-events", false, "Also check Windows Event Log (Event ID 4199)")
+		if len(os.Args) < 3 {
+			fatal(fmt.Errorf("usage: probewire-cli conflict <IP> [--samples 5] [--win-events]"))
+		}
+		target := os.Args[2]
+		_ = fs.Parse(os.Args[3:])
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+
+		rep, err := conflict.CheckIP(ctx, target, *samples)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("IP Conflict Check: %s (%d samples)\n", rep.IP, rep.Samples)
+		fmt.Printf("Conflict: %v (%s)\n", rep.ConflictDetected, rep.Confidence)
+		if len(rep.MACs) > 0 {
+			fmt.Println("Observed MACs:")
+			for _, m := range rep.MACs {
+				fmt.Printf("  - %s (%s) seen %dx\n", m.MAC, m.Vendor, m.Count)
+			}
+		}
+		if len(rep.TTLs) > 0 {
+			fmt.Printf("Observed TTLs: %v\n", rep.TTLs)
+		}
+		for _, r := range rep.Reasons {
+			fmt.Printf("Reason: %s\n", r)
+		}
+		fmt.Printf("Advice: %s\n", rep.Recommendation)
+		if *winEvents {
+			ev, _ := conflict.CheckWindowsEvent4199(ctx)
+			fmt.Printf("\nWindows Event ID 4199:\n%s\n", ev)
+		}
+
+	case "diag":
+		fs := flag.NewFlagSet("diag", flag.ExitOnError)
+		count := fs.Int("count", 0, "Number of probes (0 = continuous)")
+		intervalMs := fs.Int("interval", 1000, "Interval between probes (ms)")
+		timeoutMs := fs.Int("timeout", 1000, "Per-probe timeout (ms)")
+		checkARP := fs.Bool("arp", true, "Also check Layer-2 SendARP")
+		tcpPort := fs.Int("port", 0, "Optional TCP port to check")
+		if len(os.Args) < 3 {
+			fatal(fmt.Errorf("usage: probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]"))
+		}
+		target := os.Args[2]
+		_ = fs.Parse(os.Args[3:])
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+
+		cfg := diag.Config{
+			Target:     target,
+			Count:      *count,
+			IntervalMs: *intervalMs,
+			TimeoutMs:  *timeoutMs,
+			CheckARP:   *checkARP,
+			TCPPort:    *tcpPort,
+		}
+		fmt.Printf("ProbeWire diagnostic on %s (count=%d interval=%dms arp=%v port=%d). Ctrl+C to stop.\n",
+			target, cfg.Count, cfg.IntervalMs, cfg.CheckARP, cfg.TCPPort)
+		st, err := diag.Run(ctx, cfg, func(s diag.Sample, st diag.Stats) {
+			icmp := "timeout"
+			if s.ICMPOK {
+				icmp = fmt.Sprintf("%.1fms TTL=%d", s.RTTMs, s.TTL)
+			}
+			extra := ""
+			if cfg.CheckARP {
+				if s.ARPOK {
+					extra += fmt.Sprintf(" ARP=%s", s.MAC)
+				} else {
+					extra += " ARP=-"
+				}
+			}
+			if cfg.TCPPort > 0 {
+				extra += fmt.Sprintf(" TCP:%d=%s", cfg.TCPPort, s.TCPState)
+			}
+			tag := "LOST"
+			if s.Reachable {
+				tag = "OK  "
+			}
+			if s.Event != "" {
+				extra += " [" + strings.ToUpper(s.Event) + "]"
+			}
+			fmt.Printf("[%s] #%-3d %s ICMP=%-16s%s | rel=%.0f%% avg=%.1fms jitter=%.1fms\n",
+				s.Timestamp.Format("15:04:05"), s.Seq, tag, icmp, extra, st.ReliabilityPct, st.AvgMs, st.JitterMs)
+		})
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("\nVerdict: %s | Sent=%d OK=%d Lost=%d (%.1f%% loss) Min/Avg/Max=%.1f/%.1f/%.1fms Jitter=%.1fms\n",
+			st.Verdict, st.Sent, st.Received, st.Lost, st.LossPct, st.MinMs, st.AvgMs, st.MaxMs, st.JitterMs)
+
 	case "ping":
 		fs := flag.NewFlagSet("ping", flag.ExitOnError)
 		count := fs.Int("count", 4, "Number of echo requests")
@@ -102,6 +208,56 @@ func main() {
 		}
 		fmt.Printf("Stats: sent=%d received=%d loss=%.0f%% min=%.1fms avg=%.1fms max=%.1fms\n",
 			res.Sent, res.Received, res.LossPct, res.MinMs, res.AvgMs, res.MaxMs)
+
+	case "watch":
+		fs := flag.NewFlagSet("watch", flag.ExitOnError)
+		profile := fs.String("profile", "standard", "Scan profile: quick | standard | deep")
+		targets := fs.String("targets", "", "Target spec (default: auto-detect)")
+		interval := fs.Int("interval", 30, "Seconds between sweep completions")
+		grace := fs.Int("grace", 2, "Missed sweeps before declaring OFFLINE")
+		cycles := fs.Int("cycles", 0, "Stop after N cycles (0 = run continuously)")
+		_ = fs.Parse(os.Args[2:])
+
+		cfg := eng.ProfileConfig(*profile)
+		cfg.Targets = *targets
+		mCfg := models.DefaultMonitorConfig()
+		mCfg.IntervalSec = *interval
+		mCfg.GraceCycles = *grace
+		tr := monitor.NewTracker(mCfg)
+
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+
+		fmt.Printf("ProbeWire watch started (profile=%s interval=%ds grace=%d). Ctrl+C to stop.\n", *profile, mCfg.IntervalSec, mCfg.GraceCycles)
+		for cycle := 1; *cycles == 0 || cycle <= *cycles; cycle++ {
+			if ctx.Err() != nil {
+				break
+			}
+			summary, err := eng.Scan(ctx, cfg, lan.Callbacks{})
+			if err != nil {
+				if ctx.Err() != nil {
+					break
+				}
+				fmt.Fprintf(os.Stderr, "[%s] ERROR: %v\n", time.Now().Format("15:04:05"), err)
+			} else {
+				_, evs := tr.Apply(summary)
+				st := tr.Status(true, false, 0)
+				fmt.Printf("[%s] Cycle #%d (%dms): online=%d new=%d missing=%d offline=%d changed=%d\n",
+					time.Now().Format("15:04:05"), cycle, summary.DurationMs,
+					st.OnlineCount, st.NewCount, st.MissingCount, st.OfflineCount, st.ChangedCount)
+				for _, ev := range evs {
+					fmt.Printf("  [%s] %-12s %-15s %-17s %s\n",
+						strings.ToUpper(ev.Severity), ev.Type, emptyDash(ev.IP), emptyDash(ev.MAC), ev.Details)
+				}
+			}
+			if *cycles > 0 && cycle >= *cycles {
+				break
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(mCfg.IntervalSec) * time.Second):
+			}
+		}
 
 	case "scan":
 		fs := flag.NewFlagSet("scan", flag.ExitOnError)
@@ -276,11 +432,15 @@ func printUsage() {
 
 Usage:
   probewire-cli adapters
+  probewire-cli fingerprint
   probewire-cli scan [--profile quick|standard|deep] [--targets "192.168.1.0/24"] [--exclude "..."]
                      [--port-preset quick|web|remote|iot|top50|none] [--ports "22,80,443"]
                      [--vendor name] [--type router|camera|pc|...] [--alive-only-arp]
                      [--timeout ms] [--retries n] [--concurrency n]
                      [--format table|json|csv] [--out file]
+  probewire-cli watch [--profile standard] [--targets "192.168.1.0/24"] [--interval 30] [--grace 2] [--cycles 0]
+  probewire-cli conflict <IP> [--samples 5] [--win-events]
+  probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]
   probewire-cli wol <MAC> [--broadcast 255.255.255.255] [--port 9]
   probewire-cli oui <MAC>

@@ -35,6 +35,11 @@ func ipToUint32LE(ip net.IP) (uint32, bool) {
 	return binary.LittleEndian.Uint32(v4), true
 }
 
+// ProbeARP exposes SendARP for targeted host diagnostics.
+func ProbeARP(destIP net.IP) (string, bool) {
+	return sendARP(destIP)
+}
+
 // sendARP performs a native Windows Layer-2 ARP lookup without raw sockets or admin rights.
 func sendARP(destIP net.IP) (string, bool) {
 	dst, ok := ipToUint32LE(destIP)

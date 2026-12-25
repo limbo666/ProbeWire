@@ -1,0 +1,160 @@
+# ProbeWire User Guide
+
+Welcome to **ProbeWire** — a fast, zero-driver LAN discovery, continuous monitoring, and host diagnostic utility for Windows.
+
+---
+
+## Table of Contents
+1. [Interface Overview](#interface-overview)
+2. [Scanning Your Network](#scanning-your-network)
+3. [Continuous Watch Mode & Change Events](#continuous-watch-mode--change-events)
+4. [Host Diagnostic Window (GUI Ping / ARP / TCP)](#host-diagnostic-window-gui-ping--arp--tcp)
+5. [Organizing Devices: Colors, Aliases & Manual Types](#organizing-devices-colors-aliases--manual-types)
+6. [Network Profiles & Cross-Run Persistence](#network-profiles--cross-run-persistence)
+7. [Program Options (`Ctrl+,`)](#program-options-ctrl)
+8. [Keyboard Shortcuts & Tips](#keyboard-shortcuts--tips)
+9. [Troubleshooting](#troubleshooting)
+
+---
+
+## Interface Overview
+
+ProbeWire uses a leveled navigation bar so every feature sits in a predictable place:
+
+- **OPERATE**
+  - **Monitor** — live device table, Watch status strip, Host Inspector (`Overview`, `Services`, `Ports`, `Notes`)
+  - **Events** — chronological log of joins, drops, IP/MAC changes, and port diffs (with unread counter badge)
+- **UTILITIES**
+  - **Tools** — standalone Ping, Wake-on-LAN, offline IEEE MAC/OUI Lookup, and IPv4 Subnet Calculator
+- **About** — version, creator (**Nikos Georgousis — Hand Water Pump**), GitHub link, and Apache 2.0 license
+
+Click **Options…** (or press **`Ctrl+,`**) in the top command bar to open the full two-pane **Options** window.
+
+At full HD (`≥ 1180 px`), the Host Inspector docks on the right. On half-screen windows (`< 1080 px`), it automatically docks at the bottom and the command bar wraps into two clean rows so no controls are cut off.
+
+---
+
+## Scanning Your Network
+
+1. **Select a Network Profile** (leave on **Default (Ad-hoc)** for a clean one-off scan).
+2. **Choose an Adapter** — ProbeWire automatically prefers your active physical Ethernet or Wi-Fi adapter with a gateway over virtual adapters (VMware/WSL).
+3. **Target Syntax** — accepts:
+   - Single CIDR: `192.168.1.0/24` (up to `/16`)
+   - Short IP range: `192.168.1.1-50`
+   - Full IP range: `192.168.1.10-192.168.1.40`
+   - Comma-separated mix: `192.168.1.1-100, 192.168.1.200`
+4. **Pick a Profile:**
+   - **Quick** — fast ICMP + ARP sweep (~4s on a `/24`), minimal traffic.
+   - **Standard** *(default)* — deterministic two-phase scan (~15s) with retries, double-burst mDNS/SSDP, NetBIOS, quick ports, and HTTP/TLS/SSH/RTSP banner probing.
+   - **Deep** — full active `SendARP` on every IP + Top 50 TCP ports + 2 ICMP retries.
+   - **Custom** — enabled automatically when you tweak individual settings in **Options → Scanning**.
+5. Click **Scan**. Hosts appear live during Phase 1 (`probing…`) and enrich cleanly in place during Phase 2.
+
+> **Tip:** The fixed-height Operations Strip never shifts the table vertically when a scan starts or stops.
+
+---
+
+## Continuous Watch Mode & Change Events
+
+Watch Mode runs repeated non-overlapping scans so you can spot devices arriving, disappearing, or changing:
+
+1. Choose a sweep interval next to **Watch** (`15s`, `30s`, `60s`, `2m`, `5m`, `10m`, or any value ≥ `5s` in **Options → Monitoring**).
+2. Click **Watch**.
+   - **Cycle #1** sets your baseline (`BASE`).
+   - Subsequent cycles highlight **entire rows** for attention:
+     - **`NEW`** *(amber)* — host appeared after baseline
+     - **`CHANGED`** *(blue)* — IP, open ports, or duplicate-MAC conflict changed
+     - **`MISS 1/N`** *(orange)* — missed a sweep, still within grace cycles (prevents Wi-Fi sleep flapping!)
+     - **`OFFLINE`** *(red)* — missed `≥ Grace Cycles` consecutive sweeps
+3. Click **Set Baseline** anytime to lock the currently online devices as the new reference state.
+4. Click **Events** to view, filter, mark read, clear, or export change history (`CSV` / `JSON`).
+
+> **Duplicate-MAC Safety:** Devices sharing one MAC across multiple IPs (such as Wi-Fi repeaters, bridges, or proxy-ARP devices) are flagged `DUP` and tracked by IP so they never emit false `IP_CHANGED` ping-pong events.
+
+---
+
+## Host Diagnostic Window (GUI Ping / ARP / TCP)
+
+Use **Host Diagnostic** to reliability-test any specific device — **including offline or non-existing IPs you are waiting to plug in**:
+
+1. Open via:
+   - **Diag** button in the top command bar
+   - **Diagnose** button in the Host Inspector
+   - Right-click any host → **Host Diagnostic (Ping / ARP / TCP)…**
+   - **Tools** → **Open Live Diagnostic…**
+2. Configure:
+   - **Target:** IPv4 address or hostname
+   - **Count:** `Continuous` or `10 / 25 / 50 / 100`
+   - **Interval:** `250ms` to `5s`
+   - **Timeout:** `500ms`, `1s`, or `2s`
+   - **ARP:** also sends Layer-2 `SendARP` (catches hosts blocking ICMP and shows MAC/vendor immediately upon connection)
+   - **TCP Port:** optional (e.g. `80`, `443`, `22`, `554`)
+3. Read live metrics:
+   - **Verdict:** `Stable`, `Good`, `Fair / Lossy`, `Unstable`, or `Unreachable / Waiting`
+   - **Reliability %, Loss %, Min/Avg/Max RTT, Jitter, Max Outage, State Flaps**
+   - **Sparkline:** green/amber bars for reachable RTT, red full-height bars for drops/timeouts
+   - **Transition Alerts:** toast & highlighted row when a host emits `CAME ONLINE` or `WENT OFFLINE`
+4. Click **Copy Report** to paste a clean diagnostic summary into a ticket or chat.
+
+---
+
+## Organizing Devices: Colors, Aliases & Manual Types
+
+- **Color Grouping:** Click the swatch in the **Color** column (right after **State**) or right-click a row to pick `Red`, `Amber`, `Green`, `Blue`, `Purple`, `Cyan`, `Gray`, or `None`. Check **Group by Color** in the filter bar to cluster rows by color.
+- **Manual Type Override:** Click any cell in the **Type** column (or right-click → **Set Device Type…**) to:
+  - Pick a built-in type (`router`, `ap`, `switch`, `pc`, `server`, `mobile`, `camera`, `iot`, `printer`, `nas`, `media`, `vm`, `unknown`)
+  - Enter a **custom type** (e.g. `ups`, `voip`, `plc`, `pos`)
+  - Click **Auto-detect** to clear the override and restore automatic classification
+  - Manually overridden types show a small blue `*` indicator.
+- **Aliases, Groups & Notes:** Select a device → Inspector → **Notes** tab → **Save**. Saved by MAC address inside the active Network Profile soDHCP lease changes keep your label intact.
+
+---
+
+## Network Profiles & Cross-Run Persistence
+
+ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **portable network fingerprints**:
+
+- **Default (Ad-hoc):** clean default profile for quickly scanning any network you connect to.
+- **Custom Profiles (e.g. Home LAN, Office, Client Site):** press **`Ctrl+,`** → **Network Profiles** → enter Name, Target CIDR, Description → **Create & Switch**.
+- **Portable Network Fingerprints (`Ctrl+,` → Network Fingerprints):** ProbeWire computes a deterministic ID (`fp-xxxxxxxx`) from **Gateway IP + Gateway MAC + CIDR (+ Wi-Fi SSID)** and stores named networks directly beside the executable (`probewire-fingerprints.json`).
+  - Name and **Keep** networks you want to remember (aliases, remarks, colors, types travel on a USB drive with ProbeWire).
+  - Use **Clear Unkept** or **Discard** to clean up temporary networks anytime.
+  - Toggle **Auto-match** to recall remarks automatically whenever you reconnect.
+- **IP Conflict Detection (`Tools` / right-click → `Check IP Conflict…`):** runs multi-sample `SendARP` + ICMP TTL flip checks, queries **Windows Event ID `4199`**, and provides safe remediation (**Renew DHCP Lease**, **Open Gateway Admin**, live **Host Diagnostic**).
+- **Watch Reliability (`Rel.` column):** stays hidden during single scans and early Watch cycles, then appears automatically once hosts reach **Reliability Min Runs** (default `5`, configurable in **Options → Monitoring**).
+- **Opt-In Persistence (`Ctrl+,` → Persistence & Data):**
+  - **OFF by default:** *Save last scan results & baseline across restarts* and *Save change-event history across restarts*. Turn them ON anytime if you want yesterday's snapshot ready on next launch.
+  - **ON by default:** *Save device aliases, notes, groups & color tags* and *Remember theme, density & scan options*.
+  - Use **Export Backup JSON…** / **Import Backup JSON…** to back up or move your setup to another PC.
+
+---
+
+## Program Options (`Ctrl+,`)
+
+- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color
+- **Scanning:** targets, excludes, vendor/type pre-filters, Phase 1 & Phase 2 protocol toggles, port presets, custom port list, timeout, retries, worker count
+- **Monitoring:** sweep interval, offline grace cycles, port/IP/MAC/missing/dup-MAC tracking rules
+- **Network Profiles:** create, switch, update, and delete site profiles
+- **Persistence & Data:** cross-run persistence toggles, data file path, Open Data Folder, Backup/Import JSON, Clear Saved Results
+- **OUI Database:** loaded IEEE prefix count, last updated date, **Update OUI Database Online**
+
+---
+
+## Keyboard Shortcuts & Tips
+
+| Shortcut / Action | Description |
+| :--- | :--- |
+| `Ctrl + ,` | Open **Options** window |
+| `Esc` | Close active dialog, picker, or context menu |
+| Right-click row | Quick actions (`Web`, `RDP`, `SMB`, `SSH`, `WoL`, `Diag`, `Set Type`, Color swatches, Copy) |
+| Click column header | Sort ascending / descending (numeric IPv4, RTT, Port count, Color, State) |
+| Click `?` beside Set Baseline | Toggle Monitor state legend |
+
+---
+
+## Troubleshooting
+
+- **Windows Defender / SmartScreen notice:** Unsigned community binaries compiled with Go may trigger a one-time prompt. You can always build directly from source using `.\scripts\build-release.ps1`.
+- **Portable mode:** Create an empty file named `probewire-data.json` containing `{}` beside `probewire.exe` to store all profiles, settings, and annotations in the same folder instead of `%AppData%\probewire\`.
+- **Devices showing `MISS` briefly on Wi-Fi:** Increase **Offline Grace Cycles** (`2` or `3`) and **ICMP Retries** (`1` or `2`) in **Options**.
+- **Unknown vendor on a brand-new device:** Open **Options → OUI Database → Update OUI Database Online**.

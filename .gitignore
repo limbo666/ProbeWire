@@ -24,5 +24,7 @@ desktop.ini
 *.db-shm
 *.db-wal
 config.local.json
+probewire-data.json
+probewire-fingerprints.json
 probewire-scan-*.json
 probewire-scan-*.csv

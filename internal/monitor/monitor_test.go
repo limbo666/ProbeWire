@@ -1,0 +1,143 @@
+package monitor
+
+import (
+	"testing"
+	"time"
+
+	"github.com/probewire/probewire/internal/models"
+)
+
+func TestHysteresisAndDiffEvents(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.GraceCycles = 2
+	cfg.KeepOfflineRows = true
+	tr := NewTracker(cfg)
+
+	now := time.Now()
+	// Cycle 1: baseline with .1 and .2
+	hosts, evs := tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01", OpenPorts: []int{80}},
+			{IP: "192.168.1.2", MAC: "AA:AA:AA:00:00:02", OpenPorts: []int{22}},
+		},
+	})
+	if len(hosts) != 2 || len(evs) != 1 || evs[0].Type != "BASELINE" {
+		t.Fatalf("unexpected cycle 1: hosts=%d evs=%+v", len(hosts), evs)
+	}
+
+	// Cycle 2: .2 drops once (should be MISSING, NOT OFFLINE!), .3 joins (NEW_HOST), .1 opens 443
+	hosts, evs = tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(30 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01", OpenPorts: []int{80, 443}},
+			{IP: "192.168.1.3", MAC: "AA:AA:AA:00:00:03", OpenPorts: []int{}},
+		},
+	})
+	if len(hosts) != 3 {
+		t.Fatalf("expected 3 hosts in merged view, got %d", len(hosts))
+	}
+	byIP := map[string]models.Host{}
+	for _, h := range hosts {
+		byIP[h.IP] = h
+	}
+	if byIP["192.168.1.2"].MonitorState != "missing" {
+		t.Errorf("expected .2 missing after 1 missed cycle, got %q", byIP["192.168.1.2"].MonitorState)
+	}
+	if byIP["192.168.1.3"].MonitorState != "new" {
+		t.Errorf("expected .3 new, got %q", byIP["192.168.1.3"].MonitorState)
+	}
+	if byIP["192.168.1.1"].MonitorState != "changed" {
+		t.Errorf("expected .1 changed, got %q", byIP["192.168.1.1"].MonitorState)
+	}
+
+	// Cycle 3: .2 misses a 2nd consecutive cycle -> now OFFLINE
+	hosts, evs = tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(60 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01", OpenPorts: []int{80, 443}},
+			{IP: "192.168.1.3", MAC: "AA:AA:AA:00:00:03", OpenPorts: []int{}},
+		},
+	})
+	foundOffline := false
+	for _, e := range evs {
+		if e.Type == "HOST_OFFLINE" && e.IP == "192.168.1.2" {
+			foundOffline = true
+		}
+	}
+	if !foundOffline {
+		t.Errorf("expected HOST_OFFLINE for .2 on cycle 3, got %+v", evs)
+	}
+
+	// Cycle 4: .3 changes IP to .33 -> IP_CHANGED
+	_, evs = tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(90 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01", OpenPorts: []int{80, 443}},
+			{IP: "192.168.1.33", MAC: "AA:AA:AA:00:00:03", OpenPorts: []int{}},
+		},
+	})
+	foundIPChange := false
+	for _, e := range evs {
+		if e.Type == "IP_CHANGED" && e.OldValue == "192.168.1.3" && e.NewValue == "192.168.1.33" {
+			foundIPChange = true
+		}
+	}
+	if !foundIPChange {
+		t.Errorf("expected IP_CHANGED for .3 -> .33, got %+v", evs)
+	}
+}
+
+func TestDuplicateMACNoFalseIPChanged(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	tr := NewTracker(cfg)
+	now := time.Now()
+	summary := models.ScanSummary{
+		FinishedAt: now,
+		Hosts: []models.Host{
+			{IP: "192.168.1.64", MAC: "60:1D:9D:7A:2D:19", DuplicateMAC: true},
+			{IP: "192.168.1.165", MAC: "60:1D:9D:7A:2D:19", DuplicateMAC: true},
+		},
+	}
+	hosts, _ := tr.Apply(summary)
+	if len(hosts) != 2 {
+		t.Fatalf("expected 2 separate entries for shared MAC, got %d", len(hosts))
+	}
+	summary.FinishedAt = now.Add(30 * time.Second)
+	hosts, evs := tr.Apply(summary)
+	if len(hosts) != 2 {
+		t.Fatalf("cycle 2 expected 2 hosts, got %d", len(hosts))
+	}
+	for _, ev := range evs {
+		if ev.Type == "IP_CHANGED" || ev.Type == "MAC_CHANGED" {
+			t.Fatalf("unexpected false flap event on duplicate MAC: %+v", ev)
+		}
+	}
+}
+
+func TestReliabilityAppearsAfterMinRuns(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.MinReliableRuns = 5
+	tr := NewTracker(cfg)
+	now := time.Now()
+
+	// Cycles 1..4: no reliability label yet (too few runs)
+	for i := 0; i < 4; i++ {
+		hosts, _ := tr.Apply(models.ScanSummary{
+			FinishedAt: now.Add(time.Duration(i) * 30 * time.Second),
+			Hosts:      []models.Host{{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01"}},
+		})
+		if hosts[0].ReliabilityLabel != "" {
+			t.Fatalf("cycle %d: expected empty ReliabilityLabel before 5 runs, got %q", i+1, hosts[0].ReliabilityLabel)
+		}
+	}
+
+	// Cycle 5: label automatically activates!
+	hosts, _ := tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(150 * time.Second),
+		Hosts:      []models.Host{{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01"}},
+	})
+	if hosts[0].ReliabilityLabel != "stable" || hosts[0].ReliabilityPct != 100 || hosts[0].WatchSeen != 5 {
+		t.Fatalf("cycle 5: expected stable/100%%/5, got %+v", hosts[0])
+	}
+}

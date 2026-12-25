@@ -1,3 +1,130 @@
+export namespace conflict {
+	
+	export class ObservedMAC {
+	    mac: string;
+	    vendor: string;
+	    count: number;
+	    // Go type: time
+	    firstSeen: any;
+	    // Go type: time
+	    lastSeen: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new ObservedMAC(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mac = source["mac"];
+	        this.vendor = source["vendor"];
+	        this.count = source["count"];
+	        this.firstSeen = this.convertValues(source["firstSeen"], null);
+	        this.lastSeen = this.convertValues(source["lastSeen"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Report {
+	    ip: string;
+	    samples: number;
+	    conflictDetected: boolean;
+	    confidence: string;
+	    macs: ObservedMAC[];
+	    ttls: number[];
+	    reasons: string[];
+	    recommendation: string;
+	    isSelfIp: boolean;
+	    selfAdapter?: string;
+	    gatewayUrl?: string;
+	    // Go type: time
+	    checkedAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Report(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ip = source["ip"];
+	        this.samples = source["samples"];
+	        this.conflictDetected = source["conflictDetected"];
+	        this.confidence = source["confidence"];
+	        this.macs = this.convertValues(source["macs"], ObservedMAC);
+	        this.ttls = source["ttls"];
+	        this.reasons = source["reasons"];
+	        this.recommendation = source["recommendation"];
+	        this.isSelfIp = source["isSelfIp"];
+	        this.selfAdapter = source["selfAdapter"];
+	        this.gatewayUrl = source["gatewayUrl"];
+	        this.checkedAt = this.convertValues(source["checkedAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace diag {
+	
+	export class Config {
+	    target: string;
+	    count: number;
+	    intervalMs: number;
+	    timeoutMs: number;
+	    checkArp: boolean;
+	    tcpPort: number;
+	    stopOnReply: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Config(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target = source["target"];
+	        this.count = source["count"];
+	        this.intervalMs = source["intervalMs"];
+	        this.timeoutMs = source["timeoutMs"];
+	        this.checkArp = source["checkArp"];
+	        this.tcpPort = source["tcpPort"];
+	        this.stopOnReply = source["stopOnReply"];
+	    }
+	}
+
+}
+
 export namespace models {
 	
 	export class AdapterInfo {
@@ -32,15 +159,52 @@ export namespace models {
 	        this.hostCount = source["hostCount"];
 	    }
 	}
+	export class MonitorConfig {
+	    enabled: boolean;
+	    intervalSec: number;
+	    graceCycles: number;
+	    trackPorts: boolean;
+	    trackIpMac: boolean;
+	    trackMissing: boolean;
+	    emitDupMac: boolean;
+	    notifySound: boolean;
+	    keepOfflineRows: boolean;
+	    minReliableRuns: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.intervalSec = source["intervalSec"];
+	        this.graceCycles = source["graceCycles"];
+	        this.trackPorts = source["trackPorts"];
+	        this.trackIpMac = source["trackIpMac"];
+	        this.trackMissing = source["trackMissing"];
+	        this.emitDupMac = source["emitDupMac"];
+	        this.notifySound = source["notifySound"];
+	        this.keepOfflineRows = source["keepOfflineRows"];
+	        this.minReliableRuns = source["minReliableRuns"];
+	    }
+	}
 	export class AppSettings {
 	    theme: string;
 	    density: string;
 	    defaultProfile: string;
+	    activeProfileId: string;
+	    persistResults: boolean;
+	    persistEvents: boolean;
+	    persistAnnotations: boolean;
+	    persistOptions: boolean;
+	    groupByColor: boolean;
 	    lastTargets: string;
 	    lastExclude: string;
 	    ouiUpdatedAt: string;
 	    ouiCount: number;
 	    portableMode: boolean;
+	    monitor: MonitorConfig;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -51,12 +215,400 @@ export namespace models {
 	        this.theme = source["theme"];
 	        this.density = source["density"];
 	        this.defaultProfile = source["defaultProfile"];
+	        this.activeProfileId = source["activeProfileId"];
+	        this.persistResults = source["persistResults"];
+	        this.persistEvents = source["persistEvents"];
+	        this.persistAnnotations = source["persistAnnotations"];
+	        this.persistOptions = source["persistOptions"];
+	        this.groupByColor = source["groupByColor"];
 	        this.lastTargets = source["lastTargets"];
 	        this.lastExclude = source["lastExclude"];
 	        this.ouiUpdatedAt = source["ouiUpdatedAt"];
 	        this.ouiCount = source["ouiCount"];
 	        this.portableMode = source["portableMode"];
+	        this.monitor = this.convertValues(source["monitor"], MonitorConfig);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ChangeEvent {
+	    id: number;
+	    // Go type: time
+	    timestamp: any;
+	    cycle: number;
+	    type: string;
+	    severity: string;
+	    key: string;
+	    ip: string;
+	    mac: string;
+	    name: string;
+	    vendor: string;
+	    details: string;
+	    oldValue?: string;
+	    newValue?: string;
+	    acknowledged?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChangeEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.timestamp = this.convertValues(source["timestamp"], null);
+	        this.cycle = source["cycle"];
+	        this.type = source["type"];
+	        this.severity = source["severity"];
+	        this.key = source["key"];
+	        this.ip = source["ip"];
+	        this.mac = source["mac"];
+	        this.name = source["name"];
+	        this.vendor = source["vendor"];
+	        this.details = source["details"];
+	        this.oldValue = source["oldValue"];
+	        this.newValue = source["newValue"];
+	        this.acknowledged = source["acknowledged"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ServiceInfo {
+	    port: number;
+	    proto: string;
+	    name: string;
+	    banner?: string;
+	    product?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServiceInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.port = source["port"];
+	        this.proto = source["proto"];
+	        this.name = source["name"];
+	        this.banner = source["banner"];
+	        this.product = source["product"];
+	    }
+	}
+	export class Host {
+	    ip: string;
+	    mac: string;
+	    hostname: string;
+	    netbiosName?: string;
+	    workgroup?: string;
+	    mdnsHostname?: string;
+	    mdnsServices?: string[];
+	    upnpName?: string;
+	    upnpManufacturer?: string;
+	    upnpModel?: string;
+	    upnpServer?: string;
+	    httpTitle?: string;
+	    httpServer?: string;
+	    tlsSubject?: string;
+	    tlsIssuer?: string;
+	    sshBanner?: string;
+	    rtspServer?: string;
+	    vendor: string;
+	    randomizedMac: boolean;
+	    duplicateMac?: boolean;
+	    deviceType: string;
+	    typeReason?: string;
+	    typeConfidence?: number;
+	    osHint?: string;
+	    ttl?: number;
+	    online: boolean;
+	    probing?: boolean;
+	    monitorState?: string;
+	    missedCount?: number;
+	    lastChange?: string;
+	    watchSeen?: number;
+	    watchTotal?: number;
+	    reliabilityPct?: number;
+	    reliabilityLabel?: string;
+	    isSelf: boolean;
+	    isGateway: boolean;
+	    rttMs: number;
+	    openPorts: number[];
+	    services?: ServiceInfo[];
+	    discoveryModes: string[];
+	    // Go type: time
+	    firstSeen: any;
+	    // Go type: time
+	    lastSeen: any;
+	    alias?: string;
+	    notes?: string;
+	    group?: string;
+	    color?: string;
+	    typeOverride?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Host(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ip = source["ip"];
+	        this.mac = source["mac"];
+	        this.hostname = source["hostname"];
+	        this.netbiosName = source["netbiosName"];
+	        this.workgroup = source["workgroup"];
+	        this.mdnsHostname = source["mdnsHostname"];
+	        this.mdnsServices = source["mdnsServices"];
+	        this.upnpName = source["upnpName"];
+	        this.upnpManufacturer = source["upnpManufacturer"];
+	        this.upnpModel = source["upnpModel"];
+	        this.upnpServer = source["upnpServer"];
+	        this.httpTitle = source["httpTitle"];
+	        this.httpServer = source["httpServer"];
+	        this.tlsSubject = source["tlsSubject"];
+	        this.tlsIssuer = source["tlsIssuer"];
+	        this.sshBanner = source["sshBanner"];
+	        this.rtspServer = source["rtspServer"];
+	        this.vendor = source["vendor"];
+	        this.randomizedMac = source["randomizedMac"];
+	        this.duplicateMac = source["duplicateMac"];
+	        this.deviceType = source["deviceType"];
+	        this.typeReason = source["typeReason"];
+	        this.typeConfidence = source["typeConfidence"];
+	        this.osHint = source["osHint"];
+	        this.ttl = source["ttl"];
+	        this.online = source["online"];
+	        this.probing = source["probing"];
+	        this.monitorState = source["monitorState"];
+	        this.missedCount = source["missedCount"];
+	        this.lastChange = source["lastChange"];
+	        this.watchSeen = source["watchSeen"];
+	        this.watchTotal = source["watchTotal"];
+	        this.reliabilityPct = source["reliabilityPct"];
+	        this.reliabilityLabel = source["reliabilityLabel"];
+	        this.isSelf = source["isSelf"];
+	        this.isGateway = source["isGateway"];
+	        this.rttMs = source["rttMs"];
+	        this.openPorts = source["openPorts"];
+	        this.services = this.convertValues(source["services"], ServiceInfo);
+	        this.discoveryModes = source["discoveryModes"];
+	        this.firstSeen = this.convertValues(source["firstSeen"], null);
+	        this.lastSeen = this.convertValues(source["lastSeen"], null);
+	        this.alias = source["alias"];
+	        this.notes = source["notes"];
+	        this.group = source["group"];
+	        this.color = source["color"];
+	        this.typeOverride = source["typeOverride"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class HostAnnotation {
+	    key: string;
+	    alias: string;
+	    notes: string;
+	    group: string;
+	    color: string;
+	    typeOverride: string;
+	    // Go type: time
+	    updatedAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostAnnotation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.alias = source["alias"];
+	        this.notes = source["notes"];
+	        this.group = source["group"];
+	        this.color = source["color"];
+	        this.typeOverride = source["typeOverride"];
+	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class MonitorStatus {
+	    active: boolean;
+	    sweeping: boolean;
+	    cycle: number;
+	    intervalSec: number;
+	    graceCycles: number;
+	    nextSweepSec: number;
+	    baselineSet: boolean;
+	    onlineCount: number;
+	    newCount: number;
+	    missingCount: number;
+	    offlineCount: number;
+	    changedCount: number;
+	    unreadEvents: number;
+	    // Go type: time
+	    lastCycleAt?: any;
+	    lastDurMs?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.active = source["active"];
+	        this.sweeping = source["sweeping"];
+	        this.cycle = source["cycle"];
+	        this.intervalSec = source["intervalSec"];
+	        this.graceCycles = source["graceCycles"];
+	        this.nextSweepSec = source["nextSweepSec"];
+	        this.baselineSet = source["baselineSet"];
+	        this.onlineCount = source["onlineCount"];
+	        this.newCount = source["newCount"];
+	        this.missingCount = source["missingCount"];
+	        this.offlineCount = source["offlineCount"];
+	        this.changedCount = source["changedCount"];
+	        this.unreadEvents = source["unreadEvents"];
+	        this.lastCycleAt = this.convertValues(source["lastCycleAt"], null);
+	        this.lastDurMs = source["lastDurMs"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class NetworkProfile {
+	    id: string;
+	    name: string;
+	    description?: string;
+	    adapterName?: string;
+	    targets?: string;
+	    exclude?: string;
+	    scanProfile?: string;
+	    portPreset?: string;
+	    customPorts?: string;
+	    timeoutMs?: number;
+	    retries?: number;
+	    concurrency?: number;
+	    monitor: MonitorConfig;
+	    // Go type: time
+	    lastScanAt?: any;
+	    hostCount?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new NetworkProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.adapterName = source["adapterName"];
+	        this.targets = source["targets"];
+	        this.exclude = source["exclude"];
+	        this.scanProfile = source["scanProfile"];
+	        this.portPreset = source["portPreset"];
+	        this.customPorts = source["customPorts"];
+	        this.timeoutMs = source["timeoutMs"];
+	        this.retries = source["retries"];
+	        this.concurrency = source["concurrency"];
+	        this.monitor = this.convertValues(source["monitor"], MonitorConfig);
+	        this.lastScanAt = this.convertValues(source["lastScanAt"], null);
+	        this.hostCount = source["hostCount"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class PingSample {
 	    seq: number;
@@ -177,6 +729,61 @@ export namespace models {
 	        this.ports = source["ports"];
 	    }
 	}
+	export class ScanSummary {
+	    targets: string;
+	    cidr: string;
+	    adapter: string;
+	    profile: string;
+	    // Go type: time
+	    startedAt: any;
+	    // Go type: time
+	    finishedAt: any;
+	    durationMs: number;
+	    totalIps: number;
+	    foundHosts: number;
+	    duplicateMacs: number;
+	    cancelled: boolean;
+	    hosts: Host[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScanSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.targets = source["targets"];
+	        this.cidr = source["cidr"];
+	        this.adapter = source["adapter"];
+	        this.profile = source["profile"];
+	        this.startedAt = this.convertValues(source["startedAt"], null);
+	        this.finishedAt = this.convertValues(source["finishedAt"], null);
+	        this.durationMs = source["durationMs"];
+	        this.totalIps = source["totalIps"];
+	        this.foundHosts = source["foundHosts"];
+	        this.duplicateMacs = source["duplicateMacs"];
+	        this.cancelled = source["cancelled"];
+	        this.hosts = this.convertValues(source["hosts"], Host);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class SubnetInfo {
 	    cidr: string;
 	    network: string;
@@ -208,6 +815,113 @@ export namespace models {
 	        this.prefixLen = source["prefixLen"];
 	        this.isPrivate = source["isPrivate"];
 	    }
+	}
+
+}
+
+export namespace netfp {
+	
+	export class CustomCommand {
+	    label: string;
+	    command: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CustomCommand(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.command = source["command"];
+	    }
+	}
+	export class Detected {
+	    id: string;
+	    cidr: string;
+	    gatewayIp: string;
+	    gatewayMac: string;
+	    ssid: string;
+	    adapter: string;
+	    known: boolean;
+	    name: string;
+	    keep: boolean;
+	    notes: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Detected(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.cidr = source["cidr"];
+	        this.gatewayIp = source["gatewayIp"];
+	        this.gatewayMac = source["gatewayMac"];
+	        this.ssid = source["ssid"];
+	        this.adapter = source["adapter"];
+	        this.known = source["known"];
+	        this.name = source["name"];
+	        this.keep = source["keep"];
+	        this.notes = source["notes"];
+	    }
+	}
+	export class Record {
+	    id: string;
+	    name: string;
+	    notes?: string;
+	    keep: boolean;
+	    cidr: string;
+	    gatewayIp?: string;
+	    gatewayMac?: string;
+	    ssid?: string;
+	    adapter?: string;
+	    // Go type: time
+	    firstSeen: any;
+	    // Go type: time
+	    lastSeen: any;
+	    scanCount: number;
+	    commands?: CustomCommand[];
+	    devices?: Record<string, models.HostAnnotation>;
+	
+	    static createFrom(source: any = {}) {
+	        return new Record(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.notes = source["notes"];
+	        this.keep = source["keep"];
+	        this.cidr = source["cidr"];
+	        this.gatewayIp = source["gatewayIp"];
+	        this.gatewayMac = source["gatewayMac"];
+	        this.ssid = source["ssid"];
+	        this.adapter = source["adapter"];
+	        this.firstSeen = this.convertValues(source["firstSeen"], null);
+	        this.lastSeen = this.convertValues(source["lastSeen"], null);
+	        this.scanCount = source["scanCount"];
+	        this.commands = this.convertValues(source["commands"], CustomCommand);
+	        this.devices = this.convertValues(source["devices"], models.HostAnnotation, true);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

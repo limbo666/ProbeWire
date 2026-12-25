@@ -20,8 +20,8 @@ func main() {
 		Title:            "ProbeWire",
 		Width:            1360,
 		Height:           840,
-		MinWidth:         980,
-		MinHeight:        620,
+		MinWidth:         620,
+		MinHeight:        480,
 		DisableResize:    false,
 		BackgroundColour: &options.RGBA{R: 30, G: 30, B: 30, A: 255},
 		AssetServer: &assetserver.Options{

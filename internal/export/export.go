@@ -29,6 +29,7 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 		"DuplicateMAC",
 		"Vendor",
 		"Alias",
+		"Color",
 		"Group",
 		"Hostname",
 		"NetBIOS",
@@ -50,6 +51,10 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 		"IsSelf",
 		"IsGateway",
 		"RTT_ms",
+		"WatchSeen",
+		"WatchTotal",
+		"ReliabilityPct",
+		"ReliabilityLabel",
 		"OpenPorts",
 		"DiscoveryModes",
 		"Notes",
@@ -76,6 +81,7 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 			strconv.FormatBool(h.DuplicateMAC),
 			h.Vendor,
 			h.Alias,
+			h.Color,
 			h.Group,
 			h.Hostname,
 			h.NetBIOSName,
@@ -97,6 +103,15 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 			strconv.FormatBool(h.IsSelf),
 			strconv.FormatBool(h.IsGateway),
 			rtt,
+			strconv.Itoa(h.WatchSeen),
+			strconv.Itoa(h.WatchTotal),
+			func() string {
+				if h.ReliabilityLabel == "" {
+					return ""
+				}
+				return fmt.Sprintf("%.1f", h.ReliabilityPct)
+			}(),
+			h.ReliabilityLabel,
 			strings.Join(ports, " "),
 			strings.Join(h.DiscoveryModes, ","),
 			h.Notes,
@@ -118,4 +133,39 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 // WriteFile writes raw bytes to path with sensible permissions.
 func WriteFile(path string, data []byte) error {
 	return os.WriteFile(path, data, 0o644)
+}
+
+// EventsToCSV encodes change events to RFC-4180 CSV bytes.
+func EventsToCSV(events []models.ChangeEvent) ([]byte, error) {
+	var buf strings.Builder
+	w := csv.NewWriter(&buf)
+	if err := w.Write([]string{"ID", "Timestamp", "Cycle", "Severity", "Type", "IP", "MAC", "Name", "Vendor", "OldValue", "NewValue", "Details"}); err != nil {
+		return nil, err
+	}
+	for _, e := range events {
+		row := []string{
+			strconv.FormatInt(e.ID, 10),
+			e.Timestamp.Format(time.RFC3339),
+			strconv.Itoa(e.Cycle),
+			e.Severity,
+			e.Type,
+			e.IP,
+			e.MAC,
+			e.Name,
+			e.Vendor,
+			e.OldValue,
+			e.NewValue,
+			e.Details,
+		}
+		if err := w.Write(row); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	return []byte(buf.String()), w.Error()
+}
+
+// EventsToJSON encodes change events as pretty-printed JSON.
+func EventsToJSON(events []models.ChangeEvent) ([]byte, error) {
+	return json.MarshalIndent(events, "", "  ")
 }

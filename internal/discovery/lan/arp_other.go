@@ -4,6 +4,10 @@ package lan
 
 import "net"
 
+func ProbeARP(_ net.IP) (string, bool) {
+	return "", false
+}
+
 func sendARP(_ net.IP) (string, bool) {
 	return "", false
 }

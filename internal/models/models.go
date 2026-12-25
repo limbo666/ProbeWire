@@ -55,6 +55,13 @@ type Host struct {
 	TTL            int           `json:"ttl,omitempty"`
 	Online         bool          `json:"online"`
 	Probing        bool          `json:"probing,omitempty"`
+	MonitorState   string        `json:"monitorState,omitempty"` // baseline, new, online, changed, missing, offline
+	MissedCount    int           `json:"missedCount,omitempty"`
+	LastChange     string        `json:"lastChange,omitempty"`
+	WatchSeen        int           `json:"watchSeen,omitempty"`
+	WatchTotal       int           `json:"watchTotal,omitempty"`
+	ReliabilityPct   float64       `json:"reliabilityPct,omitempty"`
+	ReliabilityLabel string        `json:"reliabilityLabel,omitempty"` // "", stable, fair, unstable (only set once WatchTotal >= MinReliableSamples)
 	IsSelf         bool          `json:"isSelf"`
 	IsGateway      bool          `json:"isGateway"`
 	RTTMs          float64       `json:"rttMs"`
@@ -68,6 +75,7 @@ type Host struct {
 	Alias        string `json:"alias,omitempty"`
 	Notes        string `json:"notes,omitempty"`
 	Group        string `json:"group,omitempty"` // trusted, guest, iot, watchlist, ""
+	Color        string `json:"color,omitempty"` // "", red, amber, green, blue, purple, cyan, gray
 	TypeOverride string `json:"typeOverride,omitempty"`
 }
 
@@ -77,8 +85,29 @@ type HostAnnotation struct {
 	Alias        string    `json:"alias"`
 	Notes        string    `json:"notes"`
 	Group        string    `json:"group"`
+	Color        string    `json:"color"`
 	TypeOverride string    `json:"typeOverride"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+}
+
+// NetworkProfile isolates target settings, scan parameters, monitor rules, and optional saved
+// baseline/results per network site (e.g., Default, Home, Office, Client A).
+type NetworkProfile struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description,omitempty"`
+	AdapterName string        `json:"adapterName,omitempty"`
+	Targets     string        `json:"targets,omitempty"`
+	Exclude     string        `json:"exclude,omitempty"`
+	ScanProfile string        `json:"scanProfile,omitempty"` // quick, standard, deep, custom
+	PortPreset  string        `json:"portPreset,omitempty"`
+	CustomPorts string        `json:"customPorts,omitempty"`
+	TimeoutMs   int           `json:"timeoutMs,omitempty"`
+	Retries     int           `json:"retries,omitempty"`
+	Concurrency int           `json:"concurrency,omitempty"`
+	Monitor     MonitorConfig `json:"monitor"`
+	LastScanAt  time.Time     `json:"lastScanAt,omitempty"`
+	HostCount   int           `json:"hostCount,omitempty"`
 }
 
 // ScanConfig configures a two-phase LAN discovery sweep.
@@ -215,14 +244,21 @@ type ScanSummary struct {
 
 // AppSettings stores persistent UI & default scan preferences.
 type AppSettings struct {
-	Theme          string `json:"theme"` // dark, light
-	Density        string `json:"density"` // compact, normal
-	DefaultProfile string `json:"defaultProfile"`
-	LastTargets    string `json:"lastTargets"`
-	LastExclude    string `json:"lastExclude"`
-	OUIUpdatedAt   string `json:"ouiUpdatedAt"`
-	OUICount       int    `json:"ouiCount"`
-	PortableMode   bool   `json:"portableMode"`
+	Theme              string        `json:"theme"` // dark, light
+	Density            string        `json:"density"` // compact, normal
+	DefaultProfile     string        `json:"defaultProfile"`
+	ActiveProfileID    string        `json:"activeProfileId"`
+	PersistResults     bool          `json:"persistResults"`     // Opt-in: save last scan & baseline across runs
+	PersistEvents      bool          `json:"persistEvents"`      // Opt-in: save event history across runs
+	PersistAnnotations bool          `json:"persistAnnotations"` // Save aliases, notes, groups, color tags
+	PersistOptions     bool          `json:"persistOptions"`     // Remember last scan options & theme
+	GroupByColor       bool          `json:"groupByColor"`
+	LastTargets        string        `json:"lastTargets"`
+	LastExclude        string        `json:"lastExclude"`
+	OUIUpdatedAt       string        `json:"ouiUpdatedAt"`
+	OUICount           int           `json:"ouiCount"`
+	PortableMode       bool          `json:"portableMode"`
+	Monitor            MonitorConfig `json:"monitor"`
 }
 
 // PingSample represents a single ICMP probe outcome.
@@ -259,4 +295,70 @@ type SubnetInfo struct {
 	UsableHosts int    `json:"usableHosts"`
 	PrefixLen   int    `json:"prefixLen"`
 	IsPrivate   bool   `json:"isPrivate"`
+}
+
+// MonitorConfig configures continuous scheduled LAN monitoring & change detection.
+type MonitorConfig struct {
+	Enabled         bool `json:"enabled"`
+	IntervalSec     int  `json:"intervalSec"`     // Seconds between sweep completions (min 5s)
+	GraceCycles     int  `json:"graceCycles"`     // Consecutive missed sweeps before OFFLINE (default 2)
+	TrackPorts      bool `json:"trackPorts"`      // Emit PORT_OPENED / PORT_CLOSED diffs
+	TrackIPMAC      bool `json:"trackIpMac"`      // Emit IP_CHANGED / MAC_CHANGED diffs
+	TrackMissing    bool `json:"trackMissing"`    // Emit info event on first missed sweep
+	EmitDupMAC      bool `json:"emitDupMac"`      // Emit DUP_MAC event when conflict first appears
+	NotifySound     bool `json:"notifySound"`     // Reserved for v0.4 beep/sound action hook
+	KeepOfflineRows bool `json:"keepOfflineRows"` // Keep offline hosts visible in Monitor grid
+	MinReliableRuns int  `json:"minReliableRuns"` // Minimum Watch cycles before showing reliability rating (default 5)
+}
+
+// DefaultMonitorConfig returns reliable engineering defaults (avoids Wi-Fi flapping).
+func DefaultMonitorConfig() MonitorConfig {
+	return MonitorConfig{
+		IntervalSec:     30,
+		GraceCycles:     2,
+		TrackPorts:      true,
+		TrackIPMAC:      true,
+		TrackMissing:    false,
+		EmitDupMAC:      true,
+		NotifySound:     false,
+		KeepOfflineRows: true,
+		MinReliableRuns: 5,
+	}
+}
+
+// ChangeEvent records a single detected network state change.
+type ChangeEvent struct {
+	ID           int64     `json:"id"`
+	Timestamp    time.Time `json:"timestamp"`
+	Cycle        int       `json:"cycle"`
+	Type         string    `json:"type"`     // BASELINE, NEW_HOST, HOST_ONLINE, HOST_MISSING, HOST_OFFLINE, IP_CHANGED, MAC_CHANGED, PORT_OPENED, PORT_CLOSED, DUP_MAC
+	Severity     string    `json:"severity"` // info, warn, alert
+	Key          string    `json:"key"`
+	IP           string    `json:"ip"`
+	MAC          string    `json:"mac"`
+	Name         string    `json:"name"`
+	Vendor       string    `json:"vendor"`
+	Details      string    `json:"details"`
+	OldValue     string    `json:"oldValue,omitempty"`
+	NewValue     string    `json:"newValue,omitempty"`
+	Acknowledged bool      `json:"acknowledged,omitempty"`
+}
+
+// MonitorStatus reports live continuous monitoring state to the UI.
+type MonitorStatus struct {
+	Active       bool      `json:"active"`
+	Sweeping     bool      `json:"sweeping"`
+	Cycle        int       `json:"cycle"`
+	IntervalSec  int       `json:"intervalSec"`
+	GraceCycles  int       `json:"graceCycles"`
+	NextSweepSec int       `json:"nextSweepSec"`
+	BaselineSet  bool      `json:"baselineSet"`
+	OnlineCount  int       `json:"onlineCount"`
+	NewCount     int       `json:"newCount"`
+	MissingCount int       `json:"missingCount"`
+	OfflineCount int       `json:"offlineCount"`
+	ChangedCount int       `json:"changedCount"`
+	UnreadEvents int       `json:"unreadEvents"`
+	LastCycleAt  time.Time `json:"lastCycleAt,omitempty"`
+	LastDurMs    int64     `json:"lastDurMs,omitempty"`
 }

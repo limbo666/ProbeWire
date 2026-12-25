@@ -12,6 +12,7 @@ import (
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/models"
+	"github.com/probewire/probewire/internal/netfp"
 	"github.com/probewire/probewire/internal/netinfo"
 	"github.com/probewire/probewire/internal/store"
 	"github.com/probewire/probewire/internal/utilities"
@@ -21,6 +22,7 @@ import (
 // Engine is the shared facade consumed by both the GUI and CLI.
 type Engine struct {
 	Store *store.Store
+	NetFP *netfp.Manager
 }
 
 // NewEngine creates a new probewire core engine instance and loads any local OUI overlay.
@@ -29,7 +31,10 @@ func NewEngine() *Engine {
 	if _, err := os.Stat(st.OUIFilePath()); err == nil {
 		_, _ = fingerprint.LoadOUIFile(st.OUIFilePath())
 	}
-	return &Engine{Store: st}
+	return &Engine{
+		Store: st,
+		NetFP: netfp.New(),
+	}
 }
 
 // Version returns the semantic version string.
@@ -137,13 +142,14 @@ func (e *Engine) CalcSubnet(cidr string) (models.SubnetInfo, error) {
 	return utilities.CalcSubnet(cidr)
 }
 
-// SaveAnnotation persists alias, notes, group, or type override for a device.
-func (e *Engine) SaveAnnotation(mac, ip, alias, notes, group, typeOverride string) error {
+// SaveAnnotation persists alias, notes, group, color, or type override for a device in the active profile.
+func (e *Engine) SaveAnnotation(mac, ip, alias, notes, group, color, typeOverride string) error {
 	return e.Store.SaveAnnotation(models.HostAnnotation{
 		Key:          store.HostKey(mac, ip),
 		Alias:        alias,
 		Notes:        notes,
 		Group:        group,
+		Color:        color,
 		TypeOverride: typeOverride,
 	})
 }

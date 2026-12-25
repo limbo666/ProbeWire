@@ -3,41 +3,207 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
+	"github.com/probewire/probewire/internal/diag"
 	"github.com/probewire/probewire/internal/discovery/lan"
 	"github.com/probewire/probewire/internal/export"
+	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/models"
+	"github.com/probewire/probewire/internal/monitor"
+	"github.com/probewire/probewire/internal/netfp"
 	"github.com/probewire/probewire/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App exposes probewire's backend capabilities to the Wails frontend.
 type App struct {
-	ctx        context.Context
-	engine     *core.Engine
-	mu         sync.Mutex
-	scanning   bool
-	cancelScan context.CancelFunc
-	lastScan   models.ScanSummary
+	ctx           context.Context
+	engine        *core.Engine
+	tracker       *monitor.Tracker
+	mu            sync.Mutex
+	scanning      bool
+	monitoring    bool
+	nextSweepSec  int
+	activeFP      netfp.Detected
+	cancelScan    context.CancelFunc
+	cancelMonitor context.CancelFunc
+	cancelDiag    context.CancelFunc
+	lastScan      models.ScanSummary
 }
 
 // NewApp creates a new App instance.
 func NewApp() *App {
+	eng := core.NewEngine()
+	tr := monitor.NewTracker(eng.GetSettings().Monitor)
 	return &App{
-		engine: core.NewEngine(),
+		engine:  eng,
+		tracker: tr,
 	}
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.tracker.SetActionHook(func(ev models.ChangeEvent) {
+		wailsRuntime.EventsEmit(a.ctx, "monitor:event", ev)
+		// Persist event history if user opted in.
+		if a.engine.GetSettings().PersistEvents {
+			_ = a.engine.Store.SaveEvents(a.engine.GetSettings().ActiveProfileID, a.tracker.Events())
+		}
+	})
+	// Restore saved snapshot/events on startup only if user opted in to cross-run persistence.
+	a.restoreActiveProfileSession()
+}
+
+func (a *App) restoreActiveProfileSession() {
+	settings := a.engine.GetSettings()
+	pid := settings.ActiveProfileID
+	a.tracker.ClearAll()
+	if settings.PersistResults {
+		if snap, ok := a.engine.Store.LoadSnapshot(pid); ok {
+			// Apply latest annotations/colors onto restored hosts.
+			for i := range snap.Hosts {
+				a.engine.Store.ApplyAnnotation(&snap.Hosts[i])
+			}
+			evs := a.engine.Store.LoadEvents(pid)
+			a.tracker.Restore(snap.Hosts, evs)
+			a.mu.Lock()
+			a.lastScan = snap
+			a.mu.Unlock()
+			return
+		}
+	}
+	a.mu.Lock()
+	a.lastScan = models.ScanSummary{}
+	a.mu.Unlock()
+}
+
+// GetInitialSession returns any restored scan summary (empty if PersistResults is off).
+func (a *App) GetInitialSession() models.ScanSummary {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lastScan
+}
+
+// GetDataPath returns the active state.json location (for Options -> Persistence).
+func (a *App) GetDataPath() string {
+	return a.engine.Store.Path()
+}
+
+// OpenDataFolder opens the folder holding state.json / oui.tsv in Windows Explorer.
+func (a *App) OpenDataFolder() error {
+	dir := a.engine.Store.Dir()
+	_ = os.MkdirAll(dir, 0o755)
+	return exec.Command("explorer", dir).Start()
+}
+
+// ListProfiles returns all configured Network Profiles.
+func (a *App) ListProfiles() []models.NetworkProfile {
+	return a.engine.Store.ListProfiles()
+}
+
+// SaveProfile creates or updates a Network Profile.
+func (a *App) SaveProfile(p models.NetworkProfile) (models.NetworkProfile, error) {
+	return a.engine.Store.SaveProfile(p)
+}
+
+// DeleteProfile removes a custom Network Profile and its isolated data.
+func (a *App) DeleteProfile(id string) error {
+	if err := a.engine.Store.DeleteProfile(id); err != nil {
+		return err
+	}
+	a.restoreActiveProfileSession()
+	a.emitMonitorStatus()
+	return nil
+}
+
+// SwitchProfile switches the active Network Profile cleanly (stops watch, loads isolated state/annotations).
+func (a *App) SwitchProfile(id string) (models.NetworkProfile, error) {
+	a.StopMonitor()
+	if err := a.engine.Store.SetActiveProfile(id); err != nil {
+		return models.NetworkProfile{}, err
+	}
+	p, _ := a.engine.Store.GetProfile(id)
+	a.tracker.SetConfig(p.Monitor)
+	a.restoreActiveProfileSession()
+	a.emitMonitorStatus()
+	return p, nil
+}
+
+// ClearSavedResults wipes saved scan snapshots & events (keeps profiles, aliases & colors).
+func (a *App) ClearSavedResults() error {
+	a.tracker.ClearAll()
+	a.mu.Lock()
+	a.lastScan = models.ScanSummary{}
+	a.mu.Unlock()
+	a.emitMonitorStatus()
+	return a.engine.Store.ClearSavedResults()
+}
+
+// ResetAllSettings restores factory default settings & profiles (clears saved snapshots).
+func (a *App) ResetAllSettings() error {
+	a.StopMonitor()
+	a.tracker.ClearAll()
+	a.mu.Lock()
+	a.lastScan = models.ScanSummary{}
+	a.mu.Unlock()
+	if err := a.engine.Store.ResetAllSettings(); err != nil {
+		return err
+	}
+	a.emitMonitorStatus()
+	return nil
+}
+
+// ExportBackup prompts the user and saves a full JSON backup (settings, profiles, annotations, colors).
+func (a *App) ExportBackup() (string, error) {
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export ProbeWire Backup",
+		DefaultFilename: fmt.Sprintf("probewire-backup-%s.json", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "JSON Files (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := a.engine.Store.ExportBackupJSON()
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ImportBackup prompts the user for a backup JSON and restores settings, profiles, and annotations.
+func (a *App) ImportBackup() (bool, error) {
+	path, err := wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title:   "Import ProbeWire Backup",
+		Filters: []wailsRuntime.FileFilter{{DisplayName: "JSON Files (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return false, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	if err := a.engine.Store.ImportBackupJSON(data); err != nil {
+		return false, err
+	}
+	a.restoreActiveProfileSession()
+	a.emitMonitorStatus()
+	return true, nil
 }
 
 func (a *App) shutdown(_ context.Context) {
+	a.StopDiag()
+	a.StopMonitor()
 	a.StopScan()
 }
 
@@ -93,22 +259,97 @@ func (a *App) GetSettings() models.AppSettings {
 
 // SaveSettings persists UI/default settings.
 func (a *App) SaveSettings(settings models.AppSettings) error {
+	if settings.Monitor.IntervalSec <= 0 {
+		settings.Monitor = models.DefaultMonitorConfig()
+	}
+	a.tracker.SetConfig(settings.Monitor)
 	return a.engine.SaveSettings(settings)
 }
 
-// StartScan launches an asynchronous two-phase LAN scan and streams results via Wails events.
+func (a *App) emitMonitorStatus() {
+	a.mu.Lock()
+	active := a.monitoring
+	sweeping := a.scanning
+	next := a.nextSweepSec
+	a.mu.Unlock()
+	wailsRuntime.EventsEmit(a.ctx, "monitor:status", a.tracker.Status(active, sweeping, next))
+}
+
+func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamPreliminary bool) (models.ScanSummary, []models.Host, []models.ChangeEvent, error) {
+	a.mu.Lock()
+	a.scanning = true
+	scanCtx, cancel := context.WithCancel(ctx)
+	a.cancelScan = cancel
+	a.mu.Unlock()
+	a.emitMonitorStatus()
+
+	defer func() {
+		cancel()
+		a.mu.Lock()
+		a.scanning = false
+		a.cancelScan = nil
+		a.mu.Unlock()
+		a.emitMonitorStatus()
+	}()
+
+	// Detect live network fingerprint (gateway IP/MAC + CIDR + SSID) for automatic annotation recall.
+	if det, err := a.engine.NetFP.Detect(cfg.AdapterName); err == nil {
+		a.mu.Lock()
+		a.activeFP = det
+		a.mu.Unlock()
+		if det.Known {
+			a.engine.NetFP.TouchScan(det.ID)
+		}
+		wailsRuntime.EventsEmit(a.ctx, "netfp:active", det)
+	}
+
+	summary, err := a.engine.Scan(scanCtx, cfg, lan.Callbacks{
+		OnProgress: func(p models.ScanProgress) {
+			wailsRuntime.EventsEmit(a.ctx, "scan:progress", p)
+		},
+		OnHost: func(h models.Host) {
+			if streamPreliminary {
+				wailsRuntime.EventsEmit(a.ctx, "scan:host", h)
+			}
+		},
+		EnrichMeta: func(h *models.Host) {
+			a.engine.Store.ApplyAnnotation(h)
+			a.mu.Lock()
+			fpID := a.activeFP.ID
+			a.mu.Unlock()
+			if fpID != "" {
+				a.engine.NetFP.ApplyAnnotations(fpID, h)
+			}
+		},
+	})
+	if err != nil {
+		return summary, nil, nil, err
+	}
+
+	merged, events := a.tracker.Apply(summary)
+	summary.Hosts = merged
+	summary.FoundHosts = len(merged)
+
+	a.mu.Lock()
+	a.lastScan = summary
+	a.mu.Unlock()
+	_ = a.engine.Store.SaveSnapshot(a.engine.GetSettings().ActiveProfileID, summary)
+	return summary, merged, events, nil
+}
+
+// StartScan launches a single LAN scan (and feeds results into the change tracker).
 func (a *App) StartScan(cfg models.ScanConfig) error {
 	a.mu.Lock()
 	if a.scanning {
 		a.mu.Unlock()
 		return fmt.Errorf("a scan is already running")
 	}
-	scanCtx, cancel := context.WithCancel(a.ctx)
-	a.scanning = true
-	a.cancelScan = cancel
+	if a.monitoring {
+		a.mu.Unlock()
+		return fmt.Errorf("continuous monitor is active — stop Watch first")
+	}
 	a.mu.Unlock()
 
-	// Remember last target spec for convenience.
 	settings := a.engine.GetSettings()
 	if strings.TrimSpace(cfg.Targets) != "" {
 		settings.LastTargets = cfg.Targets
@@ -119,33 +360,201 @@ func (a *App) StartScan(cfg models.ScanConfig) error {
 	_ = a.engine.SaveSettings(settings)
 
 	go func() {
-		defer func() {
-			a.mu.Lock()
-			a.scanning = false
-			a.cancelScan = nil
-			a.mu.Unlock()
-		}()
-
-		summary, err := a.engine.Scan(scanCtx, cfg, lan.Callbacks{
-			OnProgress: func(p models.ScanProgress) {
-				wailsRuntime.EventsEmit(a.ctx, "scan:progress", p)
-			},
-			OnHost: func(h models.Host) {
-				wailsRuntime.EventsEmit(a.ctx, "scan:host", h)
-			},
-		})
+		stream := !a.tracker.Status(false, false, 0).BaselineSet
+		summary, _, _, err := a.runSingleSweep(a.ctx, cfg, stream)
 		if err != nil {
 			wailsRuntime.EventsEmit(a.ctx, "scan:error", err.Error())
 			return
 		}
-
-		a.mu.Lock()
-		a.lastScan = summary
-		a.mu.Unlock()
 		wailsRuntime.EventsEmit(a.ctx, "scan:done", summary)
+		a.emitMonitorStatus()
 	}()
 
 	return nil
+}
+
+// StartMonitor starts continuous non-overlapping timed sweeps with change detection.
+func (a *App) StartMonitor(cfg models.ScanConfig, monCfg models.MonitorConfig) error {
+	a.mu.Lock()
+	if a.monitoring {
+		a.mu.Unlock()
+		return fmt.Errorf("monitor is already running")
+	}
+	if a.scanning {
+		a.mu.Unlock()
+		return fmt.Errorf("wait for the active scan to finish")
+	}
+	if monCfg.IntervalSec < 5 {
+		monCfg.IntervalSec = 30
+	}
+	if monCfg.GraceCycles < 1 {
+		monCfg.GraceCycles = 2
+	}
+	a.tracker.SetConfig(monCfg)
+
+	settings := a.engine.GetSettings()
+	settings.Monitor = monCfg
+	if strings.TrimSpace(cfg.Targets) != "" {
+		settings.LastTargets = cfg.Targets
+	}
+	settings.LastExclude = cfg.Exclude
+	_ = a.engine.SaveSettings(settings)
+
+	monCtx, cancel := context.WithCancel(a.ctx)
+	a.monitoring = true
+	a.cancelMonitor = cancel
+	a.nextSweepSec = 0
+	a.mu.Unlock()
+
+	a.emitMonitorStatus()
+
+	go func() {
+		defer func() {
+			a.mu.Lock()
+			a.monitoring = false
+			a.cancelMonitor = nil
+			a.nextSweepSec = 0
+			a.mu.Unlock()
+			a.emitMonitorStatus()
+		}()
+
+		for {
+			if monCtx.Err() != nil {
+				return
+			}
+			firstCycle := !a.tracker.Status(true, false, 0).BaselineSet
+			summary, _, events, err := a.runSingleSweep(monCtx, cfg, firstCycle)
+			if err != nil {
+				if monCtx.Err() != nil {
+					return
+				}
+				wailsRuntime.EventsEmit(a.ctx, "scan:error", err.Error())
+			} else {
+				wailsRuntime.EventsEmit(a.ctx, "scan:done", summary)
+				wailsRuntime.EventsEmit(a.ctx, "monitor:update", map[string]interface{}{
+					"summary": summary,
+					"events":  events,
+				})
+			}
+
+			// Non-overlapping countdown timer before next cycle.
+			interval := monCfg.IntervalSec
+			if interval < 5 {
+				interval = 5
+			}
+			for rem := interval; rem > 0; rem-- {
+				a.mu.Lock()
+				a.nextSweepSec = rem
+				a.mu.Unlock()
+				a.emitMonitorStatus()
+				select {
+				case <-monCtx.Done():
+					return
+				case <-time.After(1 * time.Second):
+				}
+			}
+			a.mu.Lock()
+			a.nextSweepSec = 0
+			a.mu.Unlock()
+		}
+	}()
+
+	return nil
+}
+
+// StopMonitor stops continuous monitoring and cancels any in-flight sweep.
+func (a *App) StopMonitor() {
+	a.mu.Lock()
+	cancelMon := a.cancelMonitor
+	cancelScan := a.cancelScan
+	a.mu.Unlock()
+	if cancelMon != nil {
+		cancelMon()
+	}
+	if cancelScan != nil {
+		cancelScan()
+	}
+}
+
+// ResetBaseline locks the currently online hosts as the clean reference baseline.
+func (a *App) ResetBaseline() {
+	a.tracker.ResetBaseline()
+	a.emitMonitorStatus()
+}
+
+// GetMonitorStatus returns the latest live monitor counters.
+func (a *App) GetMonitorStatus() models.MonitorStatus {
+	a.mu.Lock()
+	active := a.monitoring
+	sweeping := a.scanning
+	next := a.nextSweepSec
+	a.mu.Unlock()
+	return a.tracker.Status(active, sweeping, next)
+}
+
+// GetEvents returns newest-first change events.
+func (a *App) GetEvents() []models.ChangeEvent {
+	return a.tracker.Events()
+}
+
+// AcknowledgeEvents marks all change events as read.
+func (a *App) AcknowledgeEvents() {
+	a.tracker.AcknowledgeAll()
+	a.emitMonitorStatus()
+}
+
+// ClearEvents clears recorded change events.
+func (a *App) ClearEvents() {
+	a.tracker.ClearEvents()
+	a.emitMonitorStatus()
+}
+
+// ExportEventsCSV prompts for a path and exports change events as CSV.
+func (a *App) ExportEventsCSV() (string, error) {
+	evs := a.tracker.Events()
+	if len(evs) == 0 {
+		return "", fmt.Errorf("no events to export")
+	}
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Change Events (CSV)",
+		DefaultFilename: fmt.Sprintf("probewire-events-%s.csv", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "CSV Files (*.csv)", Pattern: "*.csv"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := export.EventsToCSV(evs)
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportEventsJSON prompts for a path and exports change events as JSON.
+func (a *App) ExportEventsJSON() (string, error) {
+	evs := a.tracker.Events()
+	if len(evs) == 0 {
+		return "", fmt.Errorf("no events to export")
+	}
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Change Events (JSON)",
+		DefaultFilename: fmt.Sprintf("probewire-events-%s.json", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "JSON Files (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := export.EventsToJSON(evs)
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // StopScan cancels an active scan if running.
@@ -158,12 +567,34 @@ func (a *App) StopScan() {
 	}
 }
 
-// SaveAnnotation persists alias, notes, group, or type override for a device.
-func (a *App) SaveAnnotation(mac, ip, alias, notes, group, typeOverride string) error {
-	if err := a.engine.SaveAnnotation(mac, ip, alias, notes, group, typeOverride); err != nil {
-		return err
+// SaveAnnotation persists alias, notes, group, color, or type override for a device.
+// Returns the updated effective deviceType, confidence, and reason (so clearing an override restores auto-detect immediately).
+func (a *App) SaveAnnotation(mac, ip, alias, notes, group, color, typeOverride string) (map[string]interface{}, error) {
+	if err := a.engine.SaveAnnotation(mac, ip, alias, notes, group, color, typeOverride); err != nil {
+		return nil, err
 	}
-	// Also update cached lastScan entry so exports reflect edits immediately.
+	// Mirror device remarks/colors/types into the active saved Network Fingerprint (if known/kept).
+	a.mu.Lock()
+	fpID := a.activeFP.ID
+	fpKnown := a.activeFP.Known
+	a.mu.Unlock()
+	if fpID != "" && fpKnown {
+		_ = a.engine.NetFP.SaveDeviceAnnotation(fpID, models.HostAnnotation{
+			Key:          storeKey(mac, ip),
+			Alias:        alias,
+			Notes:        notes,
+			Group:        group,
+			Color:        color,
+			TypeOverride: typeOverride,
+		})
+	}
+	a.tracker.UpdateAnnotation(mac, ip, alias, notes, group, color, typeOverride)
+
+	res := map[string]interface{}{
+		"deviceType":     typeOverride,
+		"typeConfidence": 0,
+		"typeReason":     "",
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for i := range a.lastScan.Hosts {
@@ -172,16 +603,22 @@ func (a *App) SaveAnnotation(mac, ip, alias, notes, group, typeOverride string) 
 			h.Alias = alias
 			h.Notes = notes
 			h.Group = group
+			h.Color = color
 			h.TypeOverride = typeOverride
-			if typeOverride != "" {
-				h.DeviceType = typeOverride
-				h.TypeConfidence = 100
-				h.TypeReason = "Manual override"
-			}
+			dt, conf, reason := fingerprint.ClassifyHost(h)
+			h.DeviceType = dt
+			h.TypeConfidence = conf
+			h.TypeReason = reason
+			res["deviceType"] = dt
+			res["typeConfidence"] = conf
+			res["typeReason"] = reason
 			break
 		}
 	}
-	return nil
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(a.engine.GetSettings().ActiveProfileID, a.lastScan)
+	}
+	return res, nil
 }
 
 // WakeOnLAN sends a magic packet to wake a device.
@@ -194,6 +631,78 @@ func (a *App) PingHost(ip string, count, timeoutMs int) (models.PingResult, erro
 	ctx, cancel := context.WithTimeout(a.ctx, 25*time.Second)
 	defer cancel()
 	return a.engine.PingHost(ctx, ip, count, timeoutMs)
+}
+
+// StartDiag starts a continuous or counted host reliability diagnostic (ICMP + optional ARP/TCP).
+// Works for any IPv4 or hostname — including non-existing/offline IPs waiting to connect.
+func (a *App) StartDiag(cfg diag.Config) error {
+	a.StopDiag()
+	dCtx, cancel := context.WithCancel(a.ctx)
+	a.mu.Lock()
+	a.cancelDiag = cancel
+	a.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			a.mu.Lock()
+			a.cancelDiag = nil
+			a.mu.Unlock()
+		}()
+		st, err := diag.Run(dCtx, cfg, func(sample diag.Sample, stats diag.Stats) {
+			wailsRuntime.EventsEmit(a.ctx, "diag:sample", map[string]interface{}{
+				"sample": sample,
+				"stats":  stats,
+			})
+		})
+		if err != nil {
+			wailsRuntime.EventsEmit(a.ctx, "diag:error", err.Error())
+			return
+		}
+		wailsRuntime.EventsEmit(a.ctx, "diag:done", st)
+	}()
+	return nil
+}
+
+// StopDiag stops an active host diagnostic session.
+func (a *App) StopDiag() {
+	a.mu.Lock()
+	cancel := a.cancelDiag
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// CheckIPConflict runs a safe multi-sample active SendARP + ICMP TTL conflict probe.
+func (a *App) CheckIPConflict(ip string, samples int) (conflict.Report, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	defer cancel()
+	return conflict.CheckIP(ctx, ip, samples)
+}
+
+// CheckWindowsConflictEvents inspects Windows Event Log for Event ID 4199 (duplicate IPv4).
+func (a *App) CheckWindowsConflictEvents() (string, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
+	defer cancel()
+	return conflict.CheckWindowsEvent4199(ctx)
+}
+
+// RenewDHCP requests a clean DHCP lease on the specified adapter (or all adapters if empty).
+func (a *App) RenewDHCP(adapterName string) (string, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 25*time.Second)
+	defer cancel()
+	args := []string{"/renew"}
+	if strings.TrimSpace(adapterName) != "" {
+		args = append(args, strings.TrimSpace(adapterName))
+	}
+	cmd := exec.CommandContext(ctx, "ipconfig", args...)
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return text, fmt.Errorf("ipconfig /renew failed: %w", err)
+	}
+	return text, nil
 }
 
 // LookupMAC resolves vendor and randomized status for any MAC address.
@@ -310,4 +819,124 @@ func (a *App) OpenSSH(ip string) error {
 		return fmt.Errorf("empty IP")
 	}
 	return exec.Command("cmd", "/c", "start", "ssh", strings.TrimSpace(ip)).Start()
+}
+
+func storeKey(mac, ip string) string {
+	m := strings.ToUpper(strings.TrimSpace(mac))
+	if m != "" && m != "00:00:00:00:00:00" {
+		return "mac:" + m
+	}
+	return "ip:" + strings.TrimSpace(ip)
+}
+
+// Network Fingerprint APIs (stored beside executable in probewire-fingerprints.json)
+func (a *App) DetectCurrentFingerprint(adapterName string) (netfp.Detected, error) {
+	det, err := a.engine.NetFP.Detect(adapterName)
+	if err == nil {
+		a.mu.Lock()
+		a.activeFP = det
+		a.mu.Unlock()
+	}
+	return det, err
+}
+
+func (a *App) GetFingerprintPath() string {
+	return a.engine.NetFP.Path()
+}
+
+func (a *App) GetFingerprintAutoMatch() bool {
+	return a.engine.NetFP.AutoMatch()
+}
+
+func (a *App) SetFingerprintAutoMatch(enabled bool) error {
+	return a.engine.NetFP.SetAutoMatch(enabled)
+}
+
+func (a *App) ListFingerprints() []netfp.Record {
+	return a.engine.NetFP.List()
+}
+
+func (a *App) SaveCurrentFingerprint(adapterName, name, notes string, keep bool, commands []netfp.CustomCommand) (netfp.Record, error) {
+	det, err := a.engine.NetFP.Detect(adapterName)
+	if err != nil {
+		return netfp.Record{}, err
+	}
+	rec, err := a.engine.NetFP.SaveNetwork(det, name, notes, keep, commands)
+	if err != nil {
+		return netfp.Record{}, err
+	}
+	// Snapshot current host remarks/colors/types into this fingerprint when saving!
+	a.mu.Lock()
+	det.Known = true
+	det.Name = rec.Name
+	det.Keep = rec.Keep
+	det.Notes = rec.Notes
+	a.activeFP = det
+	hosts := append([]models.Host(nil), a.lastScan.Hosts...)
+	a.mu.Unlock()
+	for _, h := range hosts {
+		if h.Alias != "" || h.Notes != "" || h.Group != "" || h.Color != "" || h.TypeOverride != "" {
+			_ = a.engine.NetFP.SaveDeviceAnnotation(rec.ID, models.HostAnnotation{
+				Key:          storeKey(h.MAC, h.IP),
+				Alias:        h.Alias,
+				Notes:        h.Notes,
+				Group:        h.Group,
+				Color:        h.Color,
+				TypeOverride: h.TypeOverride,
+			})
+		}
+	}
+	wailsRuntime.EventsEmit(a.ctx, "netfp:active", det)
+	return rec, nil
+}
+
+func (a *App) SetFingerprintKeep(id string, keep bool) error {
+	return a.engine.NetFP.SetKeep(id, keep)
+}
+
+func (a *App) RenameFingerprint(id, name, notes string) error {
+	return a.engine.NetFP.Rename(id, name, notes)
+}
+
+func (a *App) DeleteFingerprint(id string) error {
+	if err := a.engine.NetFP.Delete(id); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	if a.activeFP.ID == id {
+		a.activeFP.Known = false
+		a.activeFP.Name = ""
+		a.activeFP.Keep = false
+	}
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *App) ClearUnkeptFingerprints() (int, error) {
+	return a.engine.NetFP.ClearUnkept()
+}
+
+func (a *App) ClearAllFingerprints() error {
+	a.mu.Lock()
+	a.activeFP.Known = false
+	a.activeFP.Name = ""
+	a.activeFP.Keep = false
+	a.mu.Unlock()
+	return a.engine.NetFP.ClearAll()
+}
+
+// RunCustomCommand executes a user-defined command template ({ip}, {mac}, {hostname}) in a shell window.
+func (a *App) RunCustomCommand(cmdTemplate, ip, mac, hostname string) error {
+	cmd := strings.TrimSpace(cmdTemplate)
+	if cmd == "" {
+		return fmt.Errorf("empty command")
+	}
+	cmd = strings.ReplaceAll(cmd, "{ip}", strings.TrimSpace(ip))
+	cmd = strings.ReplaceAll(cmd, "{mac}", strings.TrimSpace(mac))
+	cmd = strings.ReplaceAll(cmd, "{hostname}", strings.TrimSpace(hostname))
+	if strings.HasPrefix(strings.ToLower(cmd), "http://") || strings.HasPrefix(strings.ToLower(cmd), "https://") {
+		wailsRuntime.BrowserOpenURL(a.ctx, cmd)
+		return nil
+	}
+	return exec.Command("cmd", "/c", "start", "", "cmd", "/c", cmd).Start()
 }

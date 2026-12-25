@@ -8,110 +8,204 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Compact Classic Desktop Toolbar -->
+    <!-- Level 0: Responsive Command Bar -->
     <header class="command-bar">
-      <div class="title-mark">
-        <img src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" width="24" height="24" />
-        <span class="app-title">ProbeWire</span>
-        <span id="versionLabel" class="app-ver">0.2.0</span>
-      </div>
+      <div class="cmd-row cmd-brand-actions">
+        <div class="title-mark" title="ProbeWire — Fast LAN & WLAN Discovery Utility">
+          <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
+          <span class="app-title">ProbeWire</span>
+          <span id="versionLabel" class="app-ver">0.4.0</span>
+        </div>
 
-      <div class="cmd-sep"></div>
+        <div class="cmd-right-actions">
+          <button id="scanBtn" class="btn btn-primary" title="Run a single two-phase scan across the target range">Scan</button>
 
-      <label class="inline-field">
-        <span>Adapter</span>
-        <select id="adapterSelect"></select>
-      </label>
+          <div class="watch-group" title="Continuous timed monitoring: repeats scans automatically and tracks new, lost, or changed devices">
+            <button id="watchBtn" class="btn" title="Start or stop continuous timed network monitoring (Watch Mode)">Watch</button>
+            <select id="watchIntervalSelect" title="Wait time between completed sweeps during Watch Mode">
+              <option value="15">15s</option>
+              <option value="30" selected>30s</option>
+              <option value="60">60s</option>
+              <option value="120">2m</option>
+              <option value="300">5m</option>
+              <option value="600">10m</option>
+            </select>
+          </div>
 
-      <label class="inline-field target-field">
-        <span>Targets</span>
-        <input id="targetsInput" type="text" placeholder="192.168.1.0/24 or 192.168.1.1-50" spellcheck="false" />
-      </label>
+          <button id="stopBtn" class="btn btn-danger hidden" title="Cancel active scan or stop Watch Mode">Stop</button>
+          <button id="openDiagBtn" class="btn" title="Open Host Diagnostic window (continuous GUI ping, ARP & TCP test for any IP — even offline hosts)">Diag</button>
+          <button id="openOptionsBtn" class="btn" title="Open Program Options & Network Profiles (Ctrl+,)">Options…</button>
 
-      <button id="refreshAdaptersBtn" class="btn btn-icon" title="Refresh adapters">&#x21bb;</button>
+          <div class="export-menu">
+            <button id="exportBtn" class="btn" disabled title="Export discovered hosts to CSV or JSON">Export ▾</button>
+            <div id="exportDropdown" class="dropdown hidden">
+              <button id="exportCsvBtn" class="dropdown-item">Export Hosts CSV…</button>
+              <button id="exportJsonBtn" class="dropdown-item">Export Hosts JSON…</button>
+            </div>
+          </div>
 
-      <div class="cmd-sep"></div>
-
-      <label class="inline-field">
-        <span>Profile</span>
-        <select id="profileSelect">
-          <option value="quick">Quick</option>
-          <option value="standard" selected>Standard</option>
-          <option value="deep">Deep</option>
-          <option value="custom">Custom</option>
-        </select>
-      </label>
-
-      <button id="scanBtn" class="btn btn-primary">Scan</button>
-      <button id="stopBtn" class="btn btn-danger hidden">Stop</button>
-
-      <div class="export-menu">
-        <button id="exportBtn" class="btn" disabled>Export ▾</button>
-        <div id="exportDropdown" class="dropdown hidden">
-          <button id="exportCsvBtn" class="dropdown-item">Export CSV…</button>
-          <button id="exportJsonBtn" class="dropdown-item">Export JSON…</button>
+          <button id="themeToggleBtn" class="btn" title="Switch between Neutral Dark and Neutral Light themes">Light</button>
         </div>
       </div>
 
-      <button id="themeToggleBtn" class="btn btn-right" title="Toggle Dark/Light theme">Light</button>
+      <div class="cmd-row cmd-targets">
+        <label class="inline-field netprofile-field" title="Network Profile: isolates saved aliases, color tags, baselines & settings per site (Home, Office, Default)">
+          <span>Network</span>
+          <select id="netProfileSelect"></select>
+        </label>
+
+        <label class="inline-field adapter-field" title="Local network interface used to auto-fill subnet CIDR and gateway">
+          <span>Adapter</span>
+          <select id="adapterSelect"></select>
+        </label>
+
+        <label class="inline-field target-field" title="Scan target: IPv4 CIDR (192.168.1.0/24), range (192.168.1.1-50), or comma-separated list (max /16)">
+          <span>Targets</span>
+          <input id="targetsInput" type="text" placeholder="192.168.1.0/24 or 192.168.1.1-50" spellcheck="false" />
+        </label>
+
+        <button id="refreshAdaptersBtn" class="btn btn-icon" title="Re-detect active network adapters and IP addresses">&#x21bb;</button>
+
+        <label class="inline-field profile-field" title="Quick: fast ICMP+ARP (~4s) • Standard: balanced + retries + banners (~15s) • Deep: full SendARP + Top 50 ports + 2 retries">
+          <span>Profile</span>
+          <select id="profileSelect">
+            <option value="quick">Quick</option>
+            <option value="standard" selected>Standard</option>
+            <option value="deep">Deep</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+      </div>
     </header>
 
-    <!-- Classic Tab Strip -->
-    <nav class="tab-strip" role="tablist">
-      <button class="tab active" data-tab="devices">Devices <span id="tabHostCount" class="tab-count">0</span></button>
-      <button class="tab" data-tab="options">Scan Options</button>
-      <button class="tab" data-tab="tools">Tools</button>
-      <button class="tab" data-tab="settings">Settings</button>
-      <button class="tab" data-tab="about">About</button>
+    <!-- Prominent Leveled Main Menu -->
+    <nav class="tab-strip" role="tablist" aria-label="Primary navigation">
+      <div class="nav-group" title="Daily live network operations and change monitoring">
+        <span class="nav-level">OPERATE</span>
+        <button class="tab active" data-tab="monitor" title="Monitor: Live LAN host table, Watch mode status, color groups, baseline lock, and host inspector">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="1.5" y="2.5" width="13" height="9.5" rx="1.2" />
+            <path d="M5 14h6M8 12v2M4 7.5h2l1.2-2.2 1.8 4.2 1.1-2H12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Monitor</span>
+          <span id="tabHostCount" class="tab-count">0</span>
+        </button>
+        <button class="tab" data-tab="events" title="Events: Chronological log of new, offline, IP/MAC-changed, and port-changed devices">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5" stroke-linecap="round" />
+            <circle cx="13" cy="8" r="1.4" fill="currentColor" stroke="none" />
+          </svg>
+          <span>Events</span>
+          <span id="tabEventBadge" class="tab-badge hidden">0</span>
+        </button>
+      </div>
+      <div class="nav-divider"></div>
+      <div class="nav-group" title="Standalone on-demand diagnostic and network tools">
+        <span class="nav-level">UTILITIES</span>
+        <button class="tab" data-tab="tools" title="Tools: Ping latency check, Wake-on-LAN sender, offline IEEE OUI lookup, and IPv4 subnet calculator">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M10.8 2.2a3.2 3.2 0 0 0-3.7 4.2L2.6 10.9a1.4 1.4 0 0 0 2 2l4.5-4.5a3.2 3.2 0 0 0 4.2-3.7l-1.9 1.9-1.5-1.5 1.9-1.9z" stroke-linejoin="round" />
+          </svg>
+          <span>Tools</span>
+        </button>
+      </div>
+      <div class="nav-divider nav-spacer"></div>
+      <div class="nav-group">
+        <button class="tab" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 7.2v3.6M8 4.8h.01" stroke-linecap="round" />
+          </svg>
+          <span>About</span>
+        </button>
+      </div>
     </nav>
 
-    <!-- VIEW: DEVICES -->
-    <section id="view-devices" class="view active">
+    <!-- LEVEL 1A: MONITOR (LIVE OPERATIONS) -->
+    <section id="view-monitor" class="view active">
       <div class="filter-bar">
-        <input id="searchInput" class="search-input" type="text" placeholder="Filter IP, alias, hostname, MAC, vendor, title, port…" />
+        <input id="searchInput" class="search-input" type="text" placeholder="Search IP, alias, hostname, MAC, vendor, title, port…" />
 
-        <label class="inline-field">
-          <span>Type</span>
-          <select id="filterTypeSelect">
-            <option value="">All types</option>
-            <option value="router">Router</option>
-            <option value="ap">AP / Mesh</option>
-            <option value="switch">Switch</option>
-            <option value="pc">PC</option>
-            <option value="server">Server</option>
-            <option value="mobile">Mobile</option>
-            <option value="camera">Camera / NVR</option>
-            <option value="iot">IoT</option>
-            <option value="printer">Printer</option>
-            <option value="nas">NAS</option>
-            <option value="media">Media</option>
-            <option value="vm">VM</option>
-            <option value="unknown">Unknown</option>
-          </select>
-        </label>
-
-        <label class="inline-field">
-          <span>Group</span>
-          <select id="filterGroupSelect">
-            <option value="">All groups</option>
-            <option value="trusted">Trusted</option>
-            <option value="guest">Guest</option>
-            <option value="iot">IoT</option>
-            <option value="watchlist">Watchlist</option>
-          </select>
-        </label>
-
-        <label class="check-inline"><input id="filterPrivateChk" type="checkbox" /> Private MAC</label>
-        <label class="check-inline"><input id="filterDupChk" type="checkbox" /> Dup MAC</label>
-
-        <div class="summary-inline mono" id="summaryInline">
-          0 online · 0 ports · —
+        <div class="filter-popover-wrap">
+          <button id="filtersBtn" class="btn btn-sm" title="Multi-select filter list: choose exactly which Vendors, States, Types, Names, and Colors to display">
+            Filters <span id="activeFilterCount" class="filter-count hidden">0</span> ▾
+          </button>
+          <div id="filtersPanel" class="filters-panel hidden" role="dialog" aria-label="Filter hosts">
+            <div class="fp-header">
+              <strong>Display Filters</strong>
+              <div class="fp-header-actions">
+                <button id="fpClearAllBtn" class="btn btn-sm">Clear All</button>
+                <button id="fpCloseBtn" class="btn btn-icon btn-sm" title="Close">×</button>
+              </div>
+            </div>
+            <div class="fp-grid">
+              <div class="fp-col">
+                <div class="fp-col-head"><span>State</span><span><button class="link-mini" data-fp-all="state">All</button> · <button class="link-mini" data-fp-none="state">None</button></span></div>
+                <div id="fpListState" class="fp-list"></div>
+              </div>
+              <div class="fp-col">
+                <div class="fp-col-head"><span>Type</span><span><button class="link-mini" data-fp-all="type">All</button> · <button class="link-mini" data-fp-none="type">None</button></span></div>
+                <div id="fpListType" class="fp-list"></div>
+              </div>
+              <div class="fp-col">
+                <div class="fp-col-head"><span>Vendor</span><span><button class="link-mini" data-fp-all="vendor">All</button> · <button class="link-mini" data-fp-none="vendor">None</button></span></div>
+                <input id="fpSearchVendor" class="fp-search" type="text" placeholder="Find vendor…" />
+                <div id="fpListVendor" class="fp-list"></div>
+              </div>
+              <div class="fp-col">
+                <div class="fp-col-head"><span>Name</span><span><button class="link-mini" data-fp-all="name">All</button> · <button class="link-mini" data-fp-none="name">None</button></span></div>
+                <input id="fpSearchName" class="fp-search" type="text" placeholder="Find name…" />
+                <div id="fpListName" class="fp-list"></div>
+              </div>
+            </div>
+            <div class="fp-footer">
+              <div class="fp-colors">
+                <span class="fp-foot-label">Color:</span>
+                <div id="fpListColor" class="fp-color-row"></div>
+              </div>
+              <div class="fp-flags">
+                <label class="check-inline"><input id="filterPrivateChk" type="checkbox" /> Private MAC only</label>
+                <label class="check-inline"><input id="filterDupChk" type="checkbox" /> Dup MAC only</label>
+              </div>
+            </div>
+          </div>
         </div>
+
+        <button id="clearFiltersQuickBtn" class="btn btn-sm hidden" title="Clear all active filters">Reset Filters</button>
+        <label class="check-inline" title="Group rows together by their assigned color tag (then sorted by IP)"><input id="groupByColorChk" type="checkbox" /> Group by Color</label>
+
+        <button id="baselineBtn" class="btn btn-sm" title="Lock currently online hosts as the reference baseline">Set Baseline</button>
+        <button id="stateHelpBtn" class="btn btn-icon btn-sm" title="Explain monitor states">?</button>
+
+        <div class="summary-inline mono" id="summaryInline">0 online · 0 ports · —</div>
       </div>
 
-      <!-- In-Interface Professional Scan Progress Strip (visible only while scanning) -->
-      <div id="scanBanner" class="scan-banner hidden">
-        <div class="scan-banner-top">
+      <!-- Compact State Legend (toggled via ? button) -->
+      <div id="stateLegend" class="state-legend hidden">
+        <span><strong class="state-pill state-baseline">BASE</strong> Initial known host</span>
+        <span><strong class="state-pill state-online">ONLINE</strong> Seen on latest sweep</span>
+        <span><strong class="state-pill state-new">NEW</strong> Appeared after baseline</span>
+        <span><strong class="state-pill state-changed">CHANGED</strong> IP, port, or DUP-MAC changed</span>
+        <span><strong class="state-pill state-missing">MISS 1/N</strong> Missed sweep (grace period)</span>
+        <span><strong class="state-pill state-offline">OFFLINE</strong> Missed ≥ grace sweeps</span>
+      </div>
+
+      <!-- Fixed-Height Operations Strip (ZERO layout jump on scan start/stop!) -->
+      <div id="opsStrip" class="ops-strip">
+        <div id="opsIdleView" class="ops-view">
+          <span id="monStateTag" class="mon-tag">READY</span>
+          <span id="monInfoText" class="mon-info">Default (Ad-hoc) — click Scan or Watch</span>
+          <div class="mon-counters mono">
+            <span>Online: <strong id="mcOnline" class="c-ok">0</strong></span>
+            <span>New: <strong id="mcNew" class="c-warn">0</strong></span>
+            <span>Changed: <strong id="mcChanged" class="c-link">0</strong></span>
+            <span>Missing: <strong id="mcMissing" class="c-warn">0</strong></span>
+            <span>Offline: <strong id="mcOffline" class="c-err">0</strong></span>
+          </div>
+          <span id="monCountdown" class="mon-countdown mono"></span>
+        </div>
+
+        <div id="opsScanView" class="ops-view hidden">
           <span id="scanPhaseTag" class="phase-tag">PHASE 1/2</span>
           <span id="scanPhaseLabel" class="scan-phase-label">Sweeping subnet…</span>
           <div class="scan-metrics mono">
@@ -122,8 +216,9 @@
             <span id="mCurrent" class="scan-cur-ip">—</span>
           </div>
         </div>
-        <div class="scan-track">
-          <div id="scanTrackFill" class="scan-track-fill" style="width: 0%"></div>
+
+        <div class="ops-track">
+          <div id="scanTrackFill" class="ops-track-fill" style="width: 0%"></div>
         </div>
       </div>
 
@@ -132,20 +227,23 @@
           <table class="data-grid">
             <thead>
               <tr>
+                <th data-sort="monitorState" class="sortable">State</th>
+                <th data-sort="color" class="sortable col-color" title="Click any swatch to assign a color group tag; click header to sort by color">Color</th>
                 <th data-sort="ip" class="sortable">IP Address</th>
                 <th data-sort="name" class="sortable">Name / Title</th>
                 <th data-sort="mac" class="sortable">MAC Address</th>
                 <th data-sort="vendor" class="sortable">Vendor</th>
                 <th data-sort="deviceType" class="sortable">Type</th>
                 <th data-sort="rttMs" class="sortable col-num">RTT</th>
+                <th id="thReliability" data-sort="reliabilityPct" class="sortable col-num hidden" title="Appears automatically once Watch collects enough sweeps (see Options → Monitoring)">Rel.</th>
                 <th data-sort="ports" class="sortable">Ports</th>
-                <th>Discovery</th>
+                <th>Discovery / Change</th>
               </tr>
             </thead>
             <tbody id="hostTableBody"></tbody>
           </table>
           <div id="emptyState" class="empty-state">
-            No hosts loaded. Select an adapter or target range and click <strong>Scan</strong>.
+            No hosts loaded. Select an adapter or target range and click <strong>Scan</strong> or <strong>Watch</strong>.
           </div>
         </div>
 
@@ -174,280 +272,151 @@
           </div>
 
           <div class="insp-actions">
-            <button id="actWeb" class="btn btn-primary">Web</button>
-            <button id="actRDP" class="btn">RDP</button>
-            <button id="actSMB" class="btn">SMB</button>
-            <button id="actSSH" class="btn">SSH</button>
-            <button id="actWoL" class="btn">Wake</button>
-            <button id="actPing" class="btn">Ping</button>
+            <button id="actWeb" class="btn btn-primary" title="Open device web admin interface (HTTP/HTTPS)">Web</button>
+            <button id="actRDP" class="btn" title="Launch Windows Remote Desktop (mstsc)">RDP</button>
+            <button id="actSMB" class="btn" title="Open Windows file share (\\IP) in Explorer">SMB</button>
+            <button id="actSSH" class="btn" title="Open an interactive SSH console window">SSH</button>
+            <button id="actWoL" class="btn" title="Send Wake-on-LAN magic packet">Wake</button>
+            <button id="actPing" class="btn" title="Open Host Diagnostic window for reliability test">Diagnose</button>
           </div>
         </aside>
       </div>
     </section>
 
-    <!-- VIEW: SCAN OPTIONS -->
-    <section id="view-options" class="view">
-      <div class="form-layout">
-        <fieldset class="group-box">
-          <legend>Targets &amp; Filtering</legend>
-          <div class="form-row">
-            <label for="optTargets">Targets (CIDR, range, comma-separated; max /16)</label>
-            <input id="optTargets" type="text" placeholder="192.168.1.0/24, 192.168.1.1-50" spellcheck="false" />
-          </div>
-          <div class="form-row">
-            <label for="optExclude">Exclude IPs / Ranges</label>
-            <input id="optExclude" type="text" placeholder="192.168.1.200-254" spellcheck="false" />
-          </div>
-          <div class="form-cols-2">
-            <div class="form-row">
-              <label for="optFilterVendor">Only keep Vendor containing (optional)</label>
-              <input id="optFilterVendor" type="text" placeholder="e.g. Routerboard, Apple" />
-            </div>
-            <div class="form-row">
-              <label for="optFilterType">Only keep Device Type (optional)</label>
-              <select id="optFilterType">
-                <option value="">All types</option>
-                <option value="router">Router</option>
-                <option value="ap">AP / Mesh</option>
-                <option value="switch">Switch</option>
-                <option value="pc">PC</option>
-                <option value="server">Server</option>
-                <option value="mobile">Mobile</option>
-                <option value="camera">Camera / NVR</option>
-                <option value="iot">IoT</option>
-                <option value="printer">Printer</option>
-                <option value="nas">NAS</option>
-                <option value="media">Media</option>
-                <option value="vm">VM</option>
-              </select>
-            </div>
-          </div>
-        </fieldset>
+    <!-- LEVEL 1B: EVENTS -->
+    <section id="view-events" class="view">
+      <div class="filter-bar">
+        <input id="evSearchInput" class="search-input" type="text" placeholder="Filter events by IP, MAC, name, details…" />
+        <label class="inline-field">
+          <span>Event</span>
+          <select id="evTypeFilter">
+            <option value="">All events</option>
+            <option value="NEW_HOST">New host</option>
+            <option value="HOST_OFFLINE">Offline / Lost</option>
+            <option value="HOST_MISSING">Missing</option>
+            <option value="HOST_ONLINE">Back online</option>
+            <option value="IP_CHANGED">IP changed</option>
+            <option value="MAC_CHANGED">MAC changed</option>
+            <option value="PORT_OPENED">Port opened</option>
+            <option value="PORT_CLOSED">Port closed</option>
+            <option value="DUP_MAC">Duplicate MAC</option>
+            <option value="BASELINE">Baseline</option>
+          </select>
+        </label>
+        <button id="evAckBtn" class="btn btn-sm">Mark Read</button>
+        <button id="evExportCsvBtn" class="btn btn-sm">Export CSV</button>
+        <button id="evExportJsonBtn" class="btn btn-sm">Export JSON</button>
+        <button id="evClearBtn" class="btn btn-sm">Clear</button>
+        <div id="evSummaryInline" class="summary-inline mono">0 events</div>
+      </div>
 
-        <fieldset class="group-box">
-          <legend>Phase 1 — Host Discovery</legend>
-          <div class="check-grid">
-            <label class="check-row"><input id="optIcmp" type="checkbox" checked /> ICMP Echo ping (returns TTL for OS hint)</label>
-            <label class="check-row"><input id="optArp" type="checkbox" checked /> Layer-2 ARP cache + SendARP</label>
-            <label class="check-row"><input id="optAliveOnlyArp" type="checkbox" /> Alive-only SendARP (much faster for /22–/16 sweeps)</label>
-            <label class="check-row"><input id="optMdns" type="checkbox" checked /> mDNS / DNS-SD multicast (224.0.0.251:5353)</label>
-            <label class="check-row"><input id="optSsdp" type="checkbox" checked /> SSDP / UPnP multicast (239.255.255.250:1900)</label>
-          </div>
-        </fieldset>
-
-        <fieldset class="group-box">
-          <legend>Phase 2 — Fingerprinting (Alive Hosts Only)</legend>
-          <div class="check-grid">
-            <label class="check-row"><input id="optDns" type="checkbox" checked /> Reverse DNS (PTR) lookup</label>
-            <label class="check-row"><input id="optNetbios" type="checkbox" checked /> NetBIOS Node Status (UDP 137)</label>
-            <label class="check-row"><input id="optTcp" type="checkbox" checked /> TCP port scan</label>
-            <label class="check-row"><input id="optBanners" type="checkbox" checked /> HTTP title, TLS cert, SSH &amp; RTSP banner grab</label>
-          </div>
-          <div class="form-cols-2" style="margin-top:10px">
-            <div class="form-row">
-              <label for="optPortPreset">Port Preset</label>
-              <select id="optPortPreset">
-                <option value="none">None</option>
-                <option value="quick" selected>Quick (13 common ports)</option>
-                <option value="web">Web / Admin Panels</option>
-                <option value="remote">Remote Access (SSH/RDP/VNC/WinBox)</option>
-                <option value="iot">IoT &amp; IP Cameras</option>
-                <option value="top50">Top 50 Services</option>
-                <option value="custom">Custom List</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label for="optCustomPorts">Custom Ports (when preset = Custom)</label>
-              <input id="optCustomPorts" type="text" placeholder="22, 80, 443, 8000-8010" spellcheck="false" />
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset class="group-box">
-          <legend>Performance &amp; Timing</legend>
-          <div class="form-cols-3">
-            <div class="form-row">
-              <label for="optTimeout">Probe Timeout (ms)</label>
-              <input id="optTimeout" type="number" min="100" max="5000" step="50" value="500" />
-            </div>
-            <div class="form-row">
-              <label for="optRetries">ICMP Retries (0–3)</label>
-              <input id="optRetries" type="number" min="0" max="3" step="1" value="1" />
-            </div>
-            <div class="form-row">
-              <label for="optConcurrency">Max Workers (4–256)</label>
-              <input id="optConcurrency" type="number" min="4" max="256" step="8" value="96" />
-            </div>
-          </div>
-          <div class="form-actions">
-            <button id="applyOptionsAndScanBtn" class="btn btn-primary">Run Scan with These Options</button>
-          </div>
-        </fieldset>
+      <div class="grid-pane">
+        <table class="data-grid">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th class="col-num">Cycle</th>
+              <th>Severity</th>
+              <th>Event</th>
+              <th>IP</th>
+              <th>MAC</th>
+              <th>Device</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="eventsTableBody"></tbody>
+        </table>
+        <div id="evEmptyState" class="empty-state">
+          No change events recorded yet. Start <strong>Watch</strong> (or run repeated scans) to detect new, lost, or changed devices.
+        </div>
       </div>
     </section>
 
-    <!-- VIEW: TOOLS -->
+    <!-- LEVEL 2: TOOLS -->
     <section id="view-tools" class="view">
       <div class="tools-grid">
         <fieldset class="group-box">
           <legend>Ping Latency Check</legend>
+          <p class="help-text">Send direct ICMP echo probes via Windows iphlpapi to inspect response time, TTL, and packet loss.</p>
           <div class="form-cols-3">
-            <div class="form-row">
-              <label for="toolPingIP">IPv4 Address</label>
-              <input id="toolPingIP" type="text" placeholder="192.168.1.1" />
-            </div>
-            <div class="form-row">
-              <label for="toolPingCount">Count</label>
-              <input id="toolPingCount" type="number" min="1" max="20" value="4" />
-            </div>
-            <div class="form-row">
-              <label for="toolPingTimeout">Timeout (ms)</label>
-              <input id="toolPingTimeout" type="number" min="100" max="3000" value="800" />
-            </div>
+            <div class="form-row"><label for="toolPingIP">IPv4 Address</label><input id="toolPingIP" type="text" placeholder="192.168.1.1" /></div>
+            <div class="form-row"><label for="toolPingCount">Count</label><input id="toolPingCount" type="number" min="1" max="20" value="4" /></div>
+            <div class="form-row"><label for="toolPingTimeout">Timeout (ms)</label><input id="toolPingTimeout" type="number" min="100" max="3000" value="800" /></div>
           </div>
           <div class="form-actions">
             <button id="toolPingBtn" class="btn btn-primary">Ping</button>
+            <button id="toolOpenDiagBtn" class="btn">Open Live Diagnostic…</button>
           </div>
           <pre id="toolPingOut" class="tool-output mono">Enter an IPv4 address and click Ping.</pre>
         </fieldset>
 
         <fieldset class="group-box">
           <legend>Wake-on-LAN (Magic Packet)</legend>
+          <p class="help-text">Broadcast a 102-byte UDP magic packet to power on a sleeping PC or server whose NIC supports WoL.</p>
           <div class="form-cols-3">
-            <div class="form-row">
-              <label for="toolWolMac">MAC Address</label>
-              <input id="toolWolMac" type="text" placeholder="AA:BB:CC:DD:EE:FF" />
-            </div>
-            <div class="form-row">
-              <label for="toolWolBcast">Broadcast</label>
-              <input id="toolWolBcast" type="text" value="255.255.255.255" />
-            </div>
-            <div class="form-row">
-              <label for="toolWolPort">UDP Port</label>
-              <input id="toolWolPort" type="number" value="9" min="1" max="65535" />
-            </div>
+            <div class="form-row"><label for="toolWolMac">MAC Address</label><input id="toolWolMac" type="text" placeholder="AA:BB:CC:DD:EE:FF" /></div>
+            <div class="form-row"><label for="toolWolBcast">Broadcast</label><input id="toolWolBcast" type="text" value="255.255.255.255" /></div>
+            <div class="form-row"><label for="toolWolPort">UDP Port</label><input id="toolWolPort" type="number" value="9" min="1" max="65535" /></div>
           </div>
-          <div class="form-actions">
-            <button id="toolWolBtn" class="btn btn-primary">Send Magic Packet</button>
-          </div>
+          <div class="form-actions"><button id="toolWolBtn" class="btn btn-primary">Send Magic Packet</button></div>
           <pre id="toolWolOut" class="tool-output mono">Ready.</pre>
         </fieldset>
 
         <fieldset class="group-box">
           <legend>Offline IEEE MAC / OUI Lookup</legend>
-          <div class="form-row">
-            <label for="toolOuiMac">MAC Address (or prefix)</label>
-            <input id="toolOuiMac" type="text" placeholder="6C:3B:6B:E1:08:18" />
-          </div>
-          <div class="form-actions">
-            <button id="toolOuiBtn" class="btn btn-primary">Lookup</button>
-          </div>
-          <pre id="toolOuiOut" class="tool-output mono">Uses embedded IEEE OUI database (MA-L / MA-M / MA-S).</pre>
+          <p class="help-text">Resolve hardware manufacturer offline using the embedded MA-L / MA-M / MA-S IEEE database.</p>
+          <div class="form-row"><label for="toolOuiMac">MAC Address (or prefix)</label><input id="toolOuiMac" type="text" placeholder="6C:3B:6B:E1:08:18" /></div>
+          <div class="form-actions"><button id="toolOuiBtn" class="btn btn-primary">Lookup</button></div>
+          <pre id="toolOuiOut" class="tool-output mono">Uses embedded IEEE OUI database.</pre>
         </fieldset>
 
         <fieldset class="group-box">
           <legend>IPv4 Subnet Calculator</legend>
-          <div class="form-row">
-            <label for="toolSubnetCidr">CIDR</label>
-            <input id="toolSubnetCidr" type="text" placeholder="192.168.1.0/24" />
-          </div>
-          <div class="form-actions">
-            <button id="toolSubnetBtn" class="btn btn-primary">Calculate</button>
-          </div>
+          <p class="help-text">Compute network address, broadcast, subnet mask, wildcard mask, usable range, and RFC1918 status.</p>
+          <div class="form-row"><label for="toolSubnetCidr">CIDR</label><input id="toolSubnetCidr" type="text" placeholder="192.168.1.0/24" /></div>
+          <div class="form-actions"><button id="toolSubnetBtn" class="btn btn-primary">Calculate</button></div>
           <pre id="toolSubnetOut" class="tool-output mono">Enter a CIDR block to inspect range and masks.</pre>
         </fieldset>
-      </div>
-    </section>
 
-    <!-- VIEW: SETTINGS -->
-    <section id="view-settings" class="view">
-      <div class="form-layout">
-        <fieldset class="group-box">
-          <legend>Appearance &amp; Defaults</legend>
+        <fieldset class="group-box tool-span-2">
+          <legend>IP Conflict Detector &amp; Safe Remediation</legend>
+          <p class="help-text">Runs multi-sample active SendARP + ICMP TTL checks to detect two devices fighting for one IPv4 address (no packet spoofing). Also checks Windows Event Log ID 4199 and offers safe remediation.</p>
           <div class="form-cols-3">
-            <div class="form-row">
-              <label for="setTheme">Theme</label>
-              <select id="setTheme">
-                <option value="dark">Neutral Dark</option>
-                <option value="light">Neutral Light</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label for="setDensity">Table Row Density</label>
-              <select id="setDensity">
-                <option value="compact">Compact</option>
-                <option value="normal">Standard</option>
-              </select>
-            </div>
-            <div class="form-row">
-              <label for="setDefaultProfile">Default Scan Profile</label>
-              <select id="setDefaultProfile">
-                <option value="quick">Quick</option>
-                <option value="standard">Standard</option>
-                <option value="deep">Deep</option>
-              </select>
-            </div>
+            <div class="form-row"><label for="toolConflictIP">Target IPv4</label><input id="toolConflictIP" type="text" placeholder="192.168.1.64" spellcheck="false" /></div>
+            <div class="form-row"><label for="toolConflictSamples">Samples (3–15)</label><input id="toolConflictSamples" type="number" min="3" max="15" value="5" /></div>
+            <div class="form-row"><label for="toolConflictAdapter">DHCP Adapter (for Renew)</label><input id="toolConflictAdapter" type="text" placeholder="Leave blank for active adapter" /></div>
           </div>
-          <div class="form-actions">
-            <button id="saveSettingsBtn" class="btn btn-primary">Save Settings</button>
+          <div class="form-actions" style="flex-wrap:wrap">
+            <button id="toolConflictBtn" class="btn btn-primary">Check IP Conflict</button>
+            <button id="toolConflictWinBtn" class="btn" title="Check Windows System Event Log for duplicate IPv4 Event ID 4199">Check Windows Events (4199)</button>
+            <button id="toolConflictRenewBtn" class="btn" title="Run ipconfig /renew to request a clean DHCP lease on your PC">Renew DHCP Lease</button>
+            <button id="toolConflictGwBtn" class="btn" title="Open your router/DHCP admin panel to add static reservations">Open Gateway Admin</button>
           </div>
-        </fieldset>
-
-        <fieldset class="group-box">
-          <legend>IEEE OUI Vendor Database</legend>
-          <p class="help-text">
-            Loaded prefixes: <strong id="ouiCountText" class="mono">—</strong> &nbsp;|&nbsp;
-            Last updated: <span id="ouiUpdatedText" class="mono">Embedded</span>
-          </p>
-          <div class="form-actions">
-            <button id="updateOuiBtn" class="btn">Update OUI Database Online</button>
-          </div>
+          <pre id="toolConflictOut" class="tool-output mono">Enter an IPv4 address and click Check IP Conflict.</pre>
         </fieldset>
       </div>
     </section>
 
-    <!-- VIEW: ABOUT -->
+    <!-- LEVEL 3: ABOUT -->
     <section id="view-about" class="view">
       <div class="about-wrap">
         <div class="about-panel">
           <div class="about-header">
-            <img src="./logo-mark.png" alt="ProbeWire Logo" class="about-logo" width="92" height="92" />
+            <img id="aboutLogoImg" src="./logo-mark.png" alt="ProbeWire Logo" class="about-logo" />
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v0.2.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v0.4.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
-            <tr>
-              <th>Creator</th>
-              <td id="aboutCreator">Nikos Georgousis</td>
-            </tr>
-            <tr>
-              <th>Brand / Project</th>
-              <td id="aboutStudio">Hand Water Pump</td>
-            </tr>
-            <tr>
-              <th>Version</th>
-              <td id="aboutVersion" class="mono">0.2.0</td>
-            </tr>
-            <tr>
-              <th>GitHub</th>
-              <td>
-                <button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button>
-              </td>
-            </tr>
-            <tr>
-              <th>License</th>
-              <td>
-                <button id="aboutLicenseLink" class="port-link">Apache License 2.0</button>
-              </td>
-            </tr>
-            <tr>
-              <th>OUI Database</th>
-              <td id="aboutOui" class="mono">—</td>
-            </tr>
+            <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
+            <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">0.4.0</td></tr>
+            <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
+            <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
+            <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
           </table>
 
           <div class="about-footer">
@@ -461,7 +430,7 @@
       </div>
     </section>
 
-    <!-- Classic Minimal Status Bar -->
+    <!-- Status Bar -->
     <footer class="status-bar">
       <div class="status-left">
         <span id="statusDot" class="status-dot idle"></span>
@@ -471,12 +440,22 @@
         </div>
       </div>
       <div class="status-right mono">
+        <span id="statusProfile">Profile: Default</span>
+        <span>|</span>
+        <button id="statusFpBtn" class="link-mini mono" title="Detected network fingerprint — click to name, keep, or manage saved networks">Net: —</button>
+        <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v0.2.0</span>
+        <span id="statusVer">v0.4.0</span>
       </div>
     </footer>
   </div>
+
+  <!-- Inline Color Swatch Picker Popover -->
+  <div id="colorPicker" class="color-picker hidden" role="menu" aria-label="Pick device color"></div>
+
+  <!-- Inline Device Type Picker Popover (supports presets + custom type!) -->
+  <div id="typePicker" class="type-picker hidden" role="menu" aria-label="Set device type"></div>
 
   <!-- Right-Click Context Menu -->
   <div id="ctxMenu" class="ctx-menu hidden">
@@ -486,11 +465,300 @@
     <button data-ctx="ssh">Open SSH Console</button>
     <div class="ctx-sep"></div>
     <button data-ctx="wol">Send Wake-on-LAN</button>
-    <button data-ctx="ping">Quick Ping (4 probes)</button>
+    <button data-ctx="diag">Host Diagnostic (Ping / ARP / TCP)…</button>
+    <button data-ctx="conflict">Check IP Conflict…</button>
+    <div class="ctx-sep"></div>
+    <button data-ctx="set-type">Set Device Type…</button>
+    <div class="ctx-color-row" id="ctxColorRow" title="Assign Color Group"></div>
     <div class="ctx-sep"></div>
     <button data-ctx="copy-ip">Copy IP</button>
     <button data-ctx="copy-mac">Copy MAC</button>
     <button data-ctx="copy-json">Copy Host JSON</button>
+  </div>
+
+  <!-- DEDICATED TWO-PANE OPTIONS / PREFERENCES WINDOW (Ctrl+,) -->
+  <div id="optionsWindow" class="prefs-backdrop hidden" role="dialog" aria-label="Program Options">
+    <div class="prefs-window">
+      <div class="prefs-titlebar">
+        <strong>ProbeWire Options</strong>
+        <button id="optsCloseBtn" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+      </div>
+
+      <div class="prefs-body">
+        <aside class="prefs-nav">
+          <button class="prefs-cat active" data-pcat="general">General</button>
+          <button class="prefs-cat" data-pcat="scanning">Scanning</button>
+          <button class="prefs-cat" data-pcat="monitoring">Monitoring</button>
+          <button class="prefs-cat" data-pcat="profiles">Network Profiles</button>
+          <button class="prefs-cat" data-pcat="fingerprints">Network Fingerprints</button>
+          <button class="prefs-cat" data-pcat="persistence">Persistence &amp; Data</button>
+          <button class="prefs-cat" data-pcat="oui">OUI Database</button>
+        </aside>
+
+        <div class="prefs-content">
+          <!-- General -->
+          <div id="pcat-general" class="prefs-page active">
+            <h3>General</h3>
+            <div class="form-cols-2">
+              <div class="form-row">
+                <label for="setTheme">Interface Theme</label>
+                <select id="setTheme">
+                  <option value="dark">Neutral Dark</option>
+                  <option value="light">Neutral Light</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="setDensity">Table Row Density</label>
+                <select id="setDensity">
+                  <option value="compact">Compact (High Density)</option>
+                  <option value="normal">Standard</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="setDefaultProfile">Default Scan Profile</label>
+                <select id="setDefaultProfile">
+                  <option value="quick">Quick</option>
+                  <option value="standard">Standard</option>
+                  <option value="deep">Deep</option>
+                </select>
+              </div>
+            </div>
+            <label class="check-row" style="margin-top:6px"><input id="setGroupByColor" type="checkbox" /> Group hosts by Color tag by default</label>
+          </div>
+
+          <!-- Scanning -->
+          <div id="pcat-scanning" class="prefs-page">
+            <h3>Scanning Engine</h3>
+            <div class="form-row">
+              <label for="optTargets">Targets (CIDR, range, comma-separated; max /16)</label>
+              <input id="optTargets" type="text" placeholder="192.168.1.0/24, 192.168.1.1-50" spellcheck="false" />
+            </div>
+            <div class="form-row">
+              <label for="optExclude">Exclude IPs / Ranges</label>
+              <input id="optExclude" type="text" placeholder="192.168.1.200-254" spellcheck="false" />
+            </div>
+            <div class="form-cols-2">
+              <div class="form-row"><label for="optFilterVendor">Pre-filter Vendor (optional)</label><input id="optFilterVendor" type="text" placeholder="e.g. Routerboard" /></div>
+              <div class="form-row">
+                <label for="optFilterType">Pre-filter Device Type (optional)</label>
+                <select id="optFilterType">
+                  <option value="">All types</option>
+                  <option value="router">Router</option><option value="ap">AP / Mesh</option><option value="switch">Switch</option>
+                  <option value="pc">PC</option><option value="server">Server</option><option value="mobile">Mobile</option>
+                  <option value="camera">Camera / NVR</option><option value="iot">IoT</option><option value="printer">Printer</option>
+                  <option value="nas">NAS</option><option value="media">Media</option><option value="vm">VM</option>
+                </select>
+              </div>
+            </div>
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Phase 1 — Discovery</legend>
+              <div class="check-grid">
+                <label class="check-row"><input id="optIcmp" type="checkbox" checked /> ICMP Echo ping (RTT + TTL OS hint)</label>
+                <label class="check-row"><input id="optArp" type="checkbox" checked /> Layer-2 ARP cache + SendARP</label>
+                <label class="check-row"><input id="optAliveOnlyArp" type="checkbox" checked /> Alive-only SendARP (fast &amp; consistent)</label>
+                <label class="check-row"><input id="optMdns" type="checkbox" checked /> mDNS / DNS-SD multicast (2 bursts)</label>
+                <label class="check-row"><input id="optSsdp" type="checkbox" checked /> SSDP / UPnP multicast (2 bursts)</label>
+              </div>
+            </fieldset>
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Phase 2 — Fingerprinting &amp; Timing</legend>
+              <div class="check-grid">
+                <label class="check-row"><input id="optDns" type="checkbox" checked /> Reverse DNS (PTR) lookup</label>
+                <label class="check-row"><input id="optNetbios" type="checkbox" checked /> NetBIOS Node Status (UDP 137)</label>
+                <label class="check-row"><input id="optTcp" type="checkbox" checked /> TCP port scan (timeout-only retry)</label>
+                <label class="check-row"><input id="optBanners" type="checkbox" checked /> HTTP title, TLS cert, SSH &amp; RTSP banners</label>
+              </div>
+              <div class="form-cols-2" style="margin-top:8px">
+                <div class="form-row">
+                  <label for="optPortPreset">Port Preset</label>
+                  <select id="optPortPreset">
+                    <option value="none">None</option><option value="quick" selected>Quick (13 ports)</option>
+                    <option value="web">Web / Admin</option><option value="remote">Remote Access</option>
+                    <option value="iot">IoT &amp; Cameras</option><option value="top50">Top 50</option><option value="custom">Custom</option>
+                  </select>
+                </div>
+                <div class="form-row"><label for="optCustomPorts">Custom Ports</label><input id="optCustomPorts" type="text" placeholder="22, 80, 443, 8000-8010" spellcheck="false" /></div>
+              </div>
+              <div class="form-cols-3">
+                <div class="form-row"><label for="optTimeout">Timeout (ms)</label><input id="optTimeout" type="number" min="100" max="5000" step="50" value="500" /></div>
+                <div class="form-row"><label for="optRetries">ICMP Retries</label><input id="optRetries" type="number" min="0" max="3" value="1" /></div>
+                <div class="form-row"><label for="optConcurrency">Workers</label><input id="optConcurrency" type="number" min="4" max="256" step="8" value="96" /></div>
+              </div>
+            </fieldset>
+          </div>
+
+          <!-- Monitoring -->
+          <div id="pcat-monitoring" class="prefs-page">
+            <h3>Continuous Monitoring Rules</h3>
+            <div class="form-cols-3">
+              <div class="form-row"><label for="monIntervalInput">Interval (sec, min 5)</label><input id="monIntervalInput" type="number" min="5" max="3600" step="5" value="30" /></div>
+              <div class="form-row"><label for="monGraceInput">Offline Grace Cycles</label><input id="monGraceInput" type="number" min="1" max="10" value="2" /></div>
+              <div class="form-row" title="Minimum number of Watch sweeps before showing the Reliability column automatically"><label for="monMinRelInput">Reliability Min Runs</label><input id="monMinRelInput" type="number" min="3" max="50" value="5" /></div>
+            </div>
+            <div class="check-grid" style="margin-top:6px">
+              <label class="check-row"><input id="monTrackPorts" type="checkbox" checked /> Track opened / closed TCP ports</label>
+              <label class="check-row"><input id="monTrackIpMac" type="checkbox" checked /> Track IP changes (by MAC) and MAC replacements (by IP)</label>
+              <label class="check-row"><input id="monTrackMissing" type="checkbox" /> Log info event on first missed sweep (MISSING)</label>
+              <label class="check-row"><input id="monEmitDupMac" type="checkbox" checked /> Warn when duplicate MAC conflict appears</label>
+              <label class="check-row"><input id="monKeepOffline" type="checkbox" checked /> Keep offline/lost hosts visible in Monitor grid</label>
+            </div>
+          </div>
+
+          <!-- Network Profiles -->
+          <div id="pcat-profiles" class="prefs-page">
+            <h3>Network Profiles</h3>
+            <p class="help-text">Isolate settings, aliases, color tags, baselines, and optional saved results per network site (e.g. Home, Office, Client Site). Use <strong>Default (Ad-hoc)</strong> for clean one-off scans.</p>
+            <div id="profilesList" class="profiles-list"></div>
+            <fieldset class="group-box" style="margin-top:10px">
+              <legend>Save New Profile from Current Settings</legend>
+              <div class="form-cols-2">
+                <div class="form-row"><label for="newProfName">Profile Name</label><input id="newProfName" type="text" placeholder="e.g. Home LAN" /></div>
+                <div class="form-row"><label for="newProfTargets">Target CIDR / Range</label><input id="newProfTargets" type="text" placeholder="192.168.1.0/24" spellcheck="false" /></div>
+              </div>
+              <div class="form-row"><label for="newProfDesc">Description (optional)</label><input id="newProfDesc" type="text" placeholder="Site notes" /></div>
+              <div class="form-actions">
+                <button id="createProfileBtn" class="btn btn-primary">Create &amp; Switch</button>
+                <button id="updateActiveProfileBtn" class="btn">Update Active Profile</button>
+              </div>
+            </fieldset>
+          </div>
+
+          <!-- Network Fingerprints (Portable Program Folder) -->
+          <div id="pcat-fingerprints" class="prefs-page">
+            <h3>Network Fingerprints (Portable)</h3>
+            <p class="help-text">Uniquely identifies networks by <strong>Gateway IP + MAC, CIDR, and Wi-Fi SSID</strong>. Saved directly in the program folder so device remarks, colors, types, and site notes travel with ProbeWire.</p>
+
+            <label class="check-row" style="margin-bottom:8px">
+              <input id="fpAutoMatchChk" type="checkbox" checked />
+              Automatically recall saved remarks, colors &amp; type overrides when a known network is detected
+            </label>
+
+            <fieldset class="group-box">
+              <legend>Current Network Fingerprint</legend>
+              <table class="kv-table" style="margin-bottom:8px">
+                <tr><th>Fingerprint ID</th><td id="fpCurId" class="mono">—</td></tr>
+                <tr><th>Gateway / MAC</th><td id="fpCurGw" class="mono">—</td></tr>
+                <tr><th>CIDR / SSID</th><td id="fpCurCidr" class="mono">—</td></tr>
+                <tr><th>Storage File</th><td id="fpStorePath" class="mono">—</td></tr>
+              </table>
+              <div class="form-cols-2">
+                <div class="form-row"><label for="fpCurName">Network Name</label><input id="fpCurName" type="text" placeholder="e.g. Home Starlink, Athens Office" /></div>
+                <div class="form-row"><label for="fpCurNotes">Site Remarks (optional)</label><input id="fpCurNotes" type="text" placeholder="ISP, VLAN, notes…" /></div>
+              </div>
+              <div class="form-actions" style="align-items:center;flex-wrap:wrap">
+                <label class="check-inline"><input id="fpCurKeep" type="checkbox" checked /> Keep this network</label>
+                <button id="fpSaveCurrentBtn" class="btn btn-primary">Save / Remember Network</button>
+                <button id="fpDetectBtn" class="btn">Re-detect</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:10px">
+              <legend>Saved Networks</legend>
+              <div id="fpSavedList" class="profiles-list"></div>
+              <div class="form-actions" style="margin-top:10px;flex-wrap:wrap">
+                <button id="fpClearUnkeptBtn" class="btn">Clear Unkept</button>
+                <button id="fpClearAllBtn" class="btn">Discard All</button>
+              </div>
+            </fieldset>
+          </div>
+
+          <!-- Persistence & Data -->
+          <div id="pcat-persistence" class="prefs-page">
+            <h3>Persistence &amp; Data</h3>
+            <p class="help-text">By default, scans start clean with no stale results. Turn on cross-run persistence below if you want ProbeWire to remember results and baselines between restarts (scoped per Network Profile).</p>
+            <div class="check-grid">
+              <label class="check-row"><input id="setPersistResults" type="checkbox" /> Save last scan results &amp; baseline across restarts</label>
+              <label class="check-row"><input id="setPersistEvents" type="checkbox" /> Save change-event history across restarts</label>
+              <label class="check-row"><input id="setPersistAnnotations" type="checkbox" checked /> Save device aliases, notes, groups &amp; color tags</label>
+              <label class="check-row"><input id="setPersistOptions" type="checkbox" checked /> Remember theme, density &amp; scan options</label>
+            </div>
+            <div class="form-row" style="margin-top:12px">
+              <label>Data File Location</label>
+              <input id="dataPathDisplay" type="text" readonly class="mono" />
+            </div>
+            <div class="form-actions" style="flex-wrap:wrap">
+              <button id="openDataDirBtn" class="btn">Open Data Folder</button>
+              <button id="exportBackupBtn" class="btn">Export Backup JSON…</button>
+              <button id="importBackupBtn" class="btn">Import Backup JSON…</button>
+              <button id="clearResultsBtn" class="btn">Clear Saved Results</button>
+            </div>
+          </div>
+
+          <!-- OUI Database -->
+          <div id="pcat-oui" class="prefs-page">
+            <h3>IEEE OUI Vendor Database</h3>
+            <p class="help-text">Used for offline hardware vendor lookup across MA-L (/24), MA-M (/28), and MA-S (/36) prefixes.</p>
+            <table class="kv-table" style="max-width:420px;margin-bottom:10px">
+              <tr><th>Loaded Prefixes</th><td id="ouiCountText" class="mono">—</td></tr>
+              <tr><th>Last Updated</th><td id="ouiUpdatedText" class="mono">Embedded</td></tr>
+            </table>
+            <div class="form-actions">
+              <button id="updateOuiBtn" class="btn btn-primary">Update OUI Database Online</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="prefs-footer">
+        <button id="optsResetBtn" class="btn">Reset All Defaults</button>
+        <div class="prefs-footer-right">
+          <button id="optsCancelBtn" class="btn">Cancel</button>
+          <button id="optsApplyBtn" class="btn">Apply</button>
+          <button id="optsOkBtn" class="btn btn-primary">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Host Diagnostic Window -->
+  <div id="diagWindow" class="diag-window hidden" role="dialog" aria-label="Host Diagnostic">
+    <div id="diagDragHandle" class="diag-titlebar">
+      <div class="diag-title-left">
+        <span id="diagStatusDot" class="status-dot idle"></span>
+        <strong>Host Diagnostic</strong>
+        <span id="diagVerdictBadge" class="tag">READY</span>
+      </div>
+      <button id="diagCloseBtn" class="btn btn-icon btn-sm" title="Close">×</button>
+    </div>
+
+    <div class="diag-controls">
+      <label class="inline-field diag-target-field"><span>Target</span><input id="diagTarget" type="text" placeholder="192.168.1.99 or hostname" spellcheck="false" /></label>
+      <label class="inline-field"><span>Count</span><select id="diagCount"><option value="0" selected>Continuous</option><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+      <label class="inline-field"><span>Interval</span><select id="diagInterval"><option value="250">250ms</option><option value="500">500ms</option><option value="1000" selected>1s</option><option value="2000">2s</option><option value="5000">5s</option></select></label>
+      <label class="inline-field"><span>Timeout</span><select id="diagTimeout"><option value="500">500ms</option><option value="1000" selected>1s</option><option value="2000">2s</option></select></label>
+      <label class="check-inline"><input id="diagArp" type="checkbox" checked /> ARP</label>
+      <label class="inline-field"><span>TCP Port</span><input id="diagPort" type="number" min="1" max="65535" placeholder="e.g. 80" class="diag-port-input" /></label>
+      <button id="diagStartBtn" class="btn btn-primary">Start</button>
+      <button id="diagStopBtn" class="btn btn-danger hidden">Stop</button>
+      <button id="diagClearBtn" class="btn">Clear</button>
+      <button id="diagCopyBtn" class="btn">Copy Report</button>
+    </div>
+
+    <div class="diag-stats mono">
+      <div class="diag-stat"><span>Reliability</span><strong id="dsRel">—</strong></div>
+      <div class="diag-stat"><span>Sent / OK / Lost</span><strong id="dsCounts">0 / 0 / 0</strong></div>
+      <div class="diag-stat"><span>Loss %</span><strong id="dsLoss">—</strong></div>
+      <div class="diag-stat"><span>Min / Avg / Max</span><strong id="dsRtt">—</strong></div>
+      <div class="diag-stat"><span>Jitter</span><strong id="dsJitter">—</strong></div>
+      <div class="diag-stat"><span>Max Outage / Flaps</span><strong id="dsStreaks">0 / 0</strong></div>
+      <div class="diag-stat diag-stat-wide"><span>Detected MAC / Vendor</span><strong id="dsMac">—</strong></div>
+    </div>
+
+    <div class="diag-chart-wrap">
+      <svg id="diagSpark" class="diag-spark" viewBox="0 0 600 76" preserveAspectRatio="none"></svg>
+      <div class="diag-chart-legend mono">
+        <span class="c-ok">■ Reachable (RTT height)</span>
+        <span class="c-err">■ Lost / Timeout</span>
+        <span id="diagLastEvent" class="diag-last-event"></span>
+      </div>
+    </div>
+
+    <div class="diag-log-wrap">
+      <table class="data-grid diag-log-table">
+        <thead><tr><th>Time</th><th class="col-num">#</th><th>State</th><th class="col-num">ICMP RTT</th><th class="col-num">TTL</th><th>ARP / MAC</th><th>TCP</th><th>Event</th></tr></thead>
+        <tbody id="diagLogBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>

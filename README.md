@@ -1,49 +1,205 @@
-# probewire
+<p align="center">
+  <img src="assets/logo.png" alt="ProbeWire Logo" width="128" height="128" />
+</p>
 
-Fast, portable LAN & WLAN discovery utility for Windows — built with **Go + Wails**, zero extra drivers required.
+<h1 align="center">ProbeWire</h1>
 
-> Status: **v0.1.0** (MVP — LAN Discovery + Dark GUI + CLI)
+<p align="center">
+  <strong>Fast, portable, zero-driver LAN discovery, monitoring &amp; host diagnostic utility for Windows.</strong>
+</p>
 
-## Features (v0.1.0)
-- **Zero-driver Windows scanning** (no Npcap or admin required):
-  - Native `IcmpSendEcho` ping sweep with accurate RTT (ms)
-  - Native `SendARP` + `GetIpNetTable` ARP table resolution
-  - Fast TCP quick-port probe fallback to catch ICMP-stealth devices & surface key open ports
-  - Reverse DNS (PTR) hostname resolution
-- **Offline OUI Vendor Lookup** + **Randomized MAC** detection + device category heuristics
-- **Modern Dark-Mode GUI** (`probewire.exe`) with live streaming results, instant search/filter, sortable columns, host inspector drawer, quick copy/open actions, and CSV/JSON export
-- **Headless CLI** (`probewire-cli.exe`) sharing the exact same discovery engine
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.4.0-0e639c" alt="Version 0.4.0" />
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
+  <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
+  <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
+</p>
 
-## CLI Usage
+<p align="center">
+  Created by <strong>Nikos Georgousis</strong> — <em>Hand Water Pump</em>
+</p>
+
+---
+
+## Overview
+
+**ProbeWire** is a lightweight, standalone desktop GUI (`probewire.exe`) and matching CLI (`probewire-cli.exe`) built on one shared Go engine. It requires **no Npcap, no drivers, and no administrator privileges** to discover, fingerprint, monitor, and diagnose devices on your local network.
+
+![ProbeWire Monitor — Continuous Watch Mode](assets/screenshots/watch-monitor.png)
+
+> *ProbeWire in continuous Watch Mode on a `192.168.1.0/24` LAN — resolving real IEEE vendors (`TIBRO Corp.`, `Routerboard.com`, `Sichuan AI-Link`), HTTP titles (`Starlink`, `RouterOS`), duplicate-MAC flags, private/randomized MACs, and tracking a `MISS 1` sleeping Wi-Fi device.*
+
+---
+
+## Key Features (v0.4.0)
+
+- **Zero-driver Windows LAN engine** (`iphlpapi.dll`):
+  - Native `IcmpSendEcho` ping sweep (RTT + TTL OS hinting + retry backoff)
+  - Native `SendARP` + `GetIpNetTable` Layer-2 resolution
+  - **Two-phase scalable scanning** up to `/16` — CIDRs, IP ranges (`192.168.1.1-50`), multi-target lists & exclude lists
+  - **Deterministic reliability**: timeout-only TCP port retries and double-burst multicast
+- **Multi-protocol discovery & fingerprinting**:
+  - **mDNS / DNS-SD** (`224.0.0.251:5353`), **SSDP / UPnP** (`239.255.255.250:1900` + XML metadata), **NetBIOS** (`UDP 137`), Reverse DNS (**PTR**)
+  - **Banner & cert probes**: HTTP/HTTPS `<title>` & `Server`, TLS certificate Subject/Issuer, SSH banner, RTSP server
+  - Embedded **59,220-entry IEEE OUI database** (`MA-L /24`, `MA-M /28`, `MA-S /36`, updatable online from Settings)
+  - **Randomized/Private MAC** detection, **Duplicate-MAC** conflict detection, confidence-scored device classification
+- **Continuous Watch Mode & Change Events**:
+  - Non-overlapping timed sweeps (`15s` – `10m` or custom seconds) with live countdown
+  - **Hysteresis / grace cycles** (`MISS 1/N` before `OFFLINE`) to avoid Wi-Fi sleep flapping
+  - **Wireshark-style full-row semantic highlighting** for `NEW`, `CHANGED`, `MISS`, and `OFFLINE`
+  - Duplicate-MAC safe tracking (no false `IP_CHANGED` ping-pong)
+  - Dedicated **Events** log with unread badge, filters, Mark Read, Clear & CSV/JSON export
+- **Host Diagnostic Window (`Diag`)**:
+  - Floating draggable GUI ping + **Layer-2 ARP** + **TCP port** reliability monitor
+  - Works on **any IP or hostname — including offline / non-existing IPs** while waiting for a device to connect
+  - Live Verdict, Reliability %, Loss %, Min/Avg/Max RTT, **Jitter**, Max Outage / Flaps, SVG latency sparkline, and `came_online` / `went_offline` alerts
+- **Classic Resolution-Aware Desktop UI**:
+  - Neutral **Dark** and **Light** themes (signature blue `P` + white/dark `W` logos)
+  - Scales smoothly from full HD down to half-screen (`min 620×480`)
+  - **Fixed-height Operations Strip** (zero layout jump during scans)
+  - Inline **Color grouping** column (8 swatches + **Group by Color** toggle) and inline **manual Type editor** (`Auto-detect` + presets + custom types)
+- **Complete Desktop Options (`Ctrl+,`), Network Profiles & Portable Fingerprints**:
+  - Dedicated two-pane **Options…** window (`General`, `Scanning`, `Monitoring`, `Network Profiles`, `Network Fingerprints`, `Persistence & Data`, `OUI Database`)
+  - **Portable Network Fingerprints** (`probewire-fingerprints.json` beside the `.exe`): identifies networks by Gateway IP + MAC + CIDR (+ SSID), remembers device remarks, colors, types & site notes, and lets you name, **Keep**, or **Discard** networks
+  - **Auto-appearing Watch Reliability** (`Rel.` column) revealed automatically after enough Watch sweeps (default `5` runs)
+  - **IP Conflict Detector & Safe Remediation**: active multi-sample `SendARP` + ICMP TTL check, **Windows Event ID `4199`** lookup, live conflict detection in `Diag`, **Renew DHCP Lease**, and **Open Gateway Admin**
+  - **Multi-select `Filters ▾` popover** for `State`, `Type`, `Vendor`, `Name`, and `Color`
+  - **Clean default start** (`PersistResults` & `PersistEvents` **off by default**), or opt in to cross-run persistence **isolated per Network Profile**, plus **Backup Export / Import JSON**
+- **Built-in Utilities**: Ping, Wake-on-LAN (magic packet), offline IEEE OUI lookup, IPv4 subnet calculator, plus one-click `Web`, `RDP`, `SMB`, and `SSH` launchers
+
+---
+
+## Quick Start
+
+### Option 1: Download Prebuilt Windows Binaries
+Grab `probewire.exe` (GUI) and `probewire-cli.exe` (CLI) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page and run `probewire.exe` directly — no installer required.
+
+### Option 2: Build from Source (Windows)
+Requirements: **Go 1.26+**, **Node.js LTS**, and **Wails CLI v2**.
+
 ```powershell
-.\probewire-cli.exe version
-.\probewire-cli.exe adapters
-.\probewire-cli.exe scan
-.\probewire-cli.exe scan --cidr 192.168.1.0/24 --ports --format json --out scan.json
-.\probewire-cli.exe scan --cidr 192.168.1.0/24 --format csv --out scan.csv
-```
+git clone https://github.com/limbo666/ProbeWire.git
+cd ProbeWire
 
-## Build from Source (Windows)
-```powershell
-# CLI
+# Build CLI only (dist\probewire-cli.exe)
 .\scripts\build-cli.ps1
 
-# GUI (requires Wails CLI + Node.js)
+# Build GUI only (dist\probewire.exe)
 .\scripts\build-gui.ps1
 
-# Release bundle (CLI + GUI)
+# Build both release binaries
 .\scripts\build-release.ps1
 ```
 
+---
+
+## How-To Guide (Quick Walkthrough)
+
+For the full walkthrough, see [**docs/USER_GUIDE.md**](docs/USER_GUIDE.md).
+
+### 1. Run a Single LAN Scan
+1. Launch `probewire.exe` — your active physical adapter (Ethernet or Wi-Fi) and subnet CIDR are auto-selected.
+2. Choose a scan **Profile**: `Quick` (~4s ICMP+ARP), `Standard` (~15s balanced + retries + mDNS/SSDP/NetBIOS/banners), or `Deep` (full `SendARP` + Top 50 ports + 2 retries).
+3. Click **Scan** — hosts stream live into the table during Phase 1 and enrich in place during Phase 2.
+
+### 2. Monitor Changes Continuously (`Watch`)
+1. Pick an interval next to **Watch** (`15s`, `30s`, `60s`, `2m`, `5m`, `10m`).
+2. Click **Watch**. Cycle #1 locks the initial baseline; subsequent cycles highlight entire rows when devices are **`NEW`**, **`CHANGED`**, **`MISS 1/N`**, or **`OFFLINE`**.
+3. Open **Events** to review the timestamped diff log, filter by event type, or export CSV/JSON.
+4. Click **Set Baseline** anytime to accept the current state as known.
+
+### 3. Test a Specific or Offline Host (`Diag`)
+1. Click **Diag** in the command bar (or right-click any host → **Host Diagnostic…**).
+2. Enter **any** IPv4 or hostname — even an IP that is currently offline and waiting to be plugged in.
+3. Optionally enable **ARP** (detects devices blocking ICMP) and enter a **TCP Port** (e.g. `80`), then click **Start**.
+4. Watch live Reliability %, Jitter, RTT sparkline, and get notified the instant the host transitions `came_online` or `went_offline`.
+
+### 4. Organize with Colors, Types & Network Profiles
+- **Color Tag:** Click the swatch in the **Color** column (or right-click a row) to assign one of 8 colors; check **Group by Color** to cluster rows by color.
+- **Manual Type Edit:** Click any cell in the **Type** column to override it with a built-in or custom label (e.g. `ups`, `voip`, `plc`) or revert to **Auto-detect**.
+- **Multi-Site Profiles:** Press **`Ctrl+,`** (or click **Options…**) → **Network Profiles** to save separate profiles (e.g. `Home LAN`, `Office`) so targets, aliases, color tags, and optional saved baselines never collide.
+
+---
+
+## CLI Reference (`probewire-cli.exe`)
+
+```powershell
+# Version & loaded IEEE OUI count
+.\probewire-cli.exe version
+
+# List active local network adapters & current network fingerprint
+.\probewire-cli.exe adapters
+.\probewire-cli.exe fingerprint
+
+# Active IP conflict check (+ Windows Event Log ID 4199)
+.\probewire-cli.exe conflict 192.168.1.1 --samples 5 --win-events
+
+# Scan subnet (table / json / csv)
+.\probewire-cli.exe scan --profile standard
+.\probewire-cli.exe scan --targets "192.168.1.1-50, 192.168.1.100" --exclude "192.168.1.10"
+.\probewire-cli.exe scan --profile deep --port-preset iot --type camera
+.\probewire-cli.exe scan --profile standard --format json --out scan.json
+
+# Continuous watch mode (prints change events live)
+.\probewire-cli.exe watch --profile standard --interval 30 --grace 2
+.\probewire-cli.exe watch --profile standard --interval 15 --grace 2 --cycles 5
+
+# Targeted host diagnostic (works on offline/non-existing IPs)
+.\probewire-cli.exe diag 192.168.1.1 --count 10 --interval 500 --arp=true --port 80
+.\probewire-cli.exe diag 192.168.1.249 --count 0 --interval 1000 --arp=true
+
+# Quick utilities
+.\probewire-cli.exe ping 192.168.1.1 --count 4
+.\probewire-cli.exe wol AA:BB:CC:DD:EE:FF --broadcast 255.255.255.255 --port 9
+.\probewire-cli.exe oui 6C:3B:6B:E1:08:18
+.\probewire-cli.exe subnet 192.168.1.0/24
+```
+
+---
+
+## Project Structure
+
+```text
+ProbeWire/
+├── main.go                  # Wails desktop entry point
+├── app.go                   # Backend bindings exposed to the GUI
+├── wails.json               # Wails packaging & app metadata
+├── cmd/cli/main.go          # Headless CLI (shares core engine)
+├── internal/
+│   ├── core/                # Shared Engine facade
+│   ├── models/              # Host, Profile, Monitor, Event, Diag structs
+│   ├── netinfo/             # Windows adapter & default gateway discovery
+│   ├── discovery/lan/       # Two-phase scanner, ICMP, SendARP, TCP, target parser
+│   ├── discovery/probe/     # mDNS, SSDP/UPnP, NetBIOS, HTTP/TLS/SSH/RTSP banners
+│   ├── fingerprint/         # Embedded 59k IEEE OUI DB & device classifier
+│   ├── monitor/             # Continuous watch tracker, hysteresis, reliability & diff events
+│   ├── diag/                # Host reliability diagnostic runner (+ live conflict detection)
+│   ├── conflict/            # Active multi-sample IP conflict probe & Event ID 4199 reader
+│   ├── netfp/               # Portable network fingerprinting & saved remarks store
+│   ├── store/               # Network Profiles, annotations & opt-in persistence
+│   ├── utilities/           # Wake-on-LAN, multi-ping, subnet calculator
+│   └── export/              # CSV & JSON exporters
+├── frontend/                # Classic responsive desktop UI (Vite, Dark/Light)
+├── assets/                  # Logo & README screenshots
+├── docs/USER_GUIDE.md       # Detailed how-to guide
+├── scripts/                 # Local Windows build scripts
+└── .github/workflows/       # Automated tag-based Windows release workflow
+```
+
+---
+
 ## Roadmap
-- **v0.1.0** — Core LAN discovery (ARP, ICMP, TCP quick ports, rDNS, OUI), dark GUI, CLI, CSV/JSON export
-- **v0.2.0** — mDNS/DNS-SD, SSDP/UPnP, NetBIOS, WS-Discovery, SQLite history, custom aliases & device groups
-- **v0.3.0** — Native Windows WLAN Analyzer (`wlanapi.dll`): 2.4/5/6 GHz channels, RSSI sparklines, overlap chart, best channel advisor
-- **v0.4.0** — User utilities (Wake-on-LAN, live ping monitor, traceroute, full port scanner, SSH/RDP/SMB/HTTP launchers) + watch mode & toast alerts
-- **v0.5.0** — Topology map, diff events timeline, portable mode, automated GitHub Releases workflow
-- **v1.0.0** — Optional Npcap passive sniffing, SNMP enrichment, installer & auto-update check
+
+- **v0.1.0** — Core LAN discovery (ARP, ICMP, TCP, rDNS, OUI), dark GUI, CLI, CSV/JSON export
+- **v0.2.0** — Classic desktop UI, embedded 59k IEEE OUI DB, mDNS/SSDP/NetBIOS/banners, live row streaming
+- **v0.3.0** — Continuous Watch mode, hysteresis, Events log, leveled menu, responsive layout, Host Diagnostic window
+- **v0.4.0** — Color grouping, manual inline Type editor, Network Profiles, opt-in cross-run persistence, Options window (`Ctrl+,`), new `PW` branding
+- **Next (v0.5.0)** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparklines, overlap chart, best-channel advisor) & automated event actions (sound/toast/webhook/script on new or lost devices)
+
+---
 
 ## License
+
 Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
 
-Created by **Nikos Georgousis** — *Hand Water Pump* · https://github.com/limbo666/ProbeWire
+Copyright © 2026 **Nikos Georgousis** — *Hand Water Pump* · [github.com/limbo666/ProbeWire](https://github.com/limbo666/ProbeWire)
