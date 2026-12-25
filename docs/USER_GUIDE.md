@@ -94,9 +94,10 @@ Watch Mode runs repeated non-overlapping scans so you can spot devices arriving,
      - **`OFFLINE`** *(red)* — missed `≥ Grace Cycles` consecutive sweeps
 3. Click **Set Baseline** anytime to lock the currently online devices as the new reference state.
 4. Click **Events** to view, filter, mark read, clear, or export change history (`CSV` / `JSON`).
-5. *(Optional)* Press **`Ctrl+,` → Event Actions** to trigger a **Desktop Corner Popup** (native themed, non-focus-stealing, selectable corner — works even when minimized), **Sound Alert**, **HTTP Webhook** (*Generic JSON*, *Discord*, *Slack*, or *ntfy.sh*), or **silent Custom Script** whenever selected Watch events fire (`BASELINE` startup events are always skipped). Test any action directly with **Test Popup / Sound / Webhook / Script** or from the CLI:
+5. *(Optional)* Press **`Ctrl+,` → Event Actions** to enable **Background Guard** *(lightweight sensors that run **without** full subnet Watch sweeps: **Passive Multicast `mDNS/SSDP`**, **Known-Host Heartbeat**, and **OS Network-Change Hook**)* and/or trigger a **Desktop Corner Popup** (native themed, non-focus-stealing, selectable corner — works even when minimized), **Sound Alert**, **HTTP Webhook** (*Generic JSON*, *Discord*, *Slack*, or *ntfy.sh*), or **silent Custom Script** whenever selected events fire (`BASELINE` startup events are always skipped). Test any action directly with **Test Popup / Sound / Webhook / Script** or from the CLI:
 
 ```powershell
+.\dist\probewire-cli.exe guard --passive --heartbeat --hb-sec 10 --net-watch --popup --sound --ignore-private
 .\dist\probewire-cli.exe action-test --popup --popup-corner bottom-right --popup-sec 5
 .\dist\probewire-cli.exe watch --profile standard --interval 30 --popup --sound --ignore-private --ignore-types "mobile,media" --host-rule "6C:3B:6B:E1:08:18=HOST_OFFLINE,MAC_CHANGED:popup,sound" --webhook "https://ntfy.sh/my-lan" --webhook-format ntfy
 ```
@@ -165,7 +166,7 @@ ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **
 
 ## Program Options (`Ctrl+,`)
 
-- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color
+- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color, **When Closing Window (`×`)** (*Ask every time*, *Minimize to System Tray*, or *Exit ProbeWire*) *(tray menu includes quick toggles for **Actions Enabled**, **Corner Popups**, **Alert Sound**, **Snooze Alerts (1 hour)**, and **Exit ProbeWire**; double-click any Corner Popup to focus ProbeWire)*
 - **Scanning:** targets, excludes, vendor/type pre-filters, Phase 1 & Phase 2 protocol toggles, port presets, custom port list, timeout, retries, worker count
 - **Monitoring:** sweep interval, offline grace cycles, port/IP/MAC/missing/dup-MAC tracking rules
 - **Network Profiles:** create, switch, update, and delete site profiles

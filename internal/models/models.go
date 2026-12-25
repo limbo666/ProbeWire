@@ -242,23 +242,40 @@ type ScanSummary struct {
 	Hosts         []Host    `json:"hosts"`
 }
 
+// WindowBounds stores position, size, and maximize state for multi-monitor restoration.
+type WindowBounds struct {
+	X         int  `json:"x"`
+	Y         int  `json:"y"`
+	Width     int  `json:"width"`
+	Height    int  `json:"height"`
+	Maximized bool `json:"maximized,omitempty"`
+}
+
 // AppSettings stores persistent UI & default scan preferences.
 type AppSettings struct {
-	Theme              string        `json:"theme"` // dark, light
-	Density            string        `json:"density"` // compact, normal
-	DefaultProfile     string        `json:"defaultProfile"`
-	ActiveProfileID    string        `json:"activeProfileId"`
-	PersistResults     bool          `json:"persistResults"`     // Opt-in: save last scan & baseline across runs
-	PersistEvents      bool          `json:"persistEvents"`      // Opt-in: save event history across runs
-	PersistAnnotations bool          `json:"persistAnnotations"` // Save aliases, notes, groups, color tags
-	PersistOptions     bool          `json:"persistOptions"`     // Remember last scan options & theme
-	GroupByColor       bool          `json:"groupByColor"`
-	LastTargets        string        `json:"lastTargets"`
-	LastExclude        string        `json:"lastExclude"`
-	OUIUpdatedAt       string        `json:"ouiUpdatedAt"`
-	OUICount           int           `json:"ouiCount"`
-	PortableMode       bool          `json:"portableMode"`
-	Monitor            MonitorConfig `json:"monitor"`
+	Theme                  string        `json:"theme"` // dark, light
+	Density                string        `json:"density"` // compact, normal
+	DefaultProfile         string        `json:"defaultProfile"`
+	ActiveProfileID        string        `json:"activeProfileId"`
+	PersistResults         bool          `json:"persistResults"`     // Opt-in: save last scan & baseline across runs
+	PersistEvents          bool          `json:"persistEvents"`      // Opt-in: save event history across runs
+	PersistAnnotations     bool          `json:"persistAnnotations"` // Save aliases, notes, groups, color tags
+	PersistOptions         bool          `json:"persistOptions"`     // Remember last scan options & theme
+	GroupByColor           bool          `json:"groupByColor"`
+	LastTargets            string        `json:"lastTargets"`
+	LastExclude            string        `json:"lastExclude"`
+	OUIUpdatedAt           string        `json:"ouiUpdatedAt"`
+	OUICount               int           `json:"ouiCount"`
+	PortableMode           bool          `json:"portableMode"`
+	MinimizeToTray         bool          `json:"minimizeToTray"`          // Legacy alias synced with CloseAction == "tray"
+	CloseAction            string        `json:"closeAction"`             // "" (ask) | "tray" | "exit"
+	ScanOnStartup          bool          `json:"scanOnStartup"`           // Automatically run a LAN scan when ProbeWire starts
+	ScanOnStartupKnownOnly bool          `json:"scanOnStartupKnownOnly"`  // Only auto-scan when matched to a saved/kept network fingerprint
+	ColumnOrder            []string      `json:"columnOrder,omitempty"`   // Custom Monitor table column order
+	HiddenColumns          []string      `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs
+	MainWindow             *WindowBounds `json:"mainWindow,omitempty"`    // Remembered main window geometry (multi-monitor safe)
+	DiagWindow             *WindowBounds `json:"diagWindow,omitempty"`    // Remembered floating Host Diagnostic window geometry
+	Monitor                MonitorConfig `json:"monitor"`
 }
 
 // PingSample represents a single ICMP probe outcome.
@@ -310,9 +327,26 @@ type HostActionRule struct {
 	ScriptEnabled    bool     `json:"scriptEnabled,omitempty"`
 }
 
-// ActionConfig configures automated reactions when Watch Mode emits ChangeEvents.
+// BackgroundConfig configures lightweight zero-driver background sensors that run
+// independently of full periodic Watch Mode subnet sweeps.
+type BackgroundConfig struct {
+	PassiveEnabled   bool `json:"passiveEnabled"`   // Listen passively for mDNS/SSDP announcements (0 scan traffic)
+	HeartbeatEnabled bool `json:"heartbeatEnabled"` // Fast SendARP+ICMP heartbeat on known/important hosts only
+	HeartbeatSec     int  `json:"heartbeatSec"`     // Seconds between heartbeats (5-120, default 10)
+	NetChangeEnabled bool `json:"netChangeEnabled"` // OS NotifyIpInterfaceChange hook when this PC changes network
+}
+
+// DefaultBackgroundConfig returns safe defaults (off until enabled by the user).
+func DefaultBackgroundConfig() BackgroundConfig {
+	return BackgroundConfig{
+		HeartbeatSec: 10,
+	}
+}
+
+// ActionConfig configures automated reactions when Watch Mode or Background Guard emits ChangeEvents.
 type ActionConfig struct {
 	SoundEnabled        bool             `json:"soundEnabled"`
+	ActionsMuted        bool             `json:"actionsMuted,omitempty"` // Master tray mute toggle
 	PopupEnabled        bool             `json:"popupEnabled"`
 	PopupCorner         string           `json:"popupCorner"`         // bottom-right | bottom-left | top-right | top-left
 	PopupDurationSec    int              `json:"popupDurationSec"`    // Auto-dismiss seconds (2-60, default 6)
@@ -322,11 +356,12 @@ type ActionConfig struct {
 	WebhookToken        string           `json:"webhookToken"`
 	ScriptEnabled       bool             `json:"scriptEnabled"`
 	ScriptCommand       string           `json:"scriptCommand"`
-	Events              []string         `json:"events"`              // e.g. NEW_HOST, HOST_OFFLINE, MAC_CHANGED, DUP_MAC
+	Events              []string         `json:"events"`              // e.g. NEW_HOST, HOST_OFFLINE, MAC_CHANGED, DUP_MAC, NET_CHANGED
 	IgnoreRandomizedMAC bool             `json:"ignoreRandomizedMac"` // Silence sleeping phones/laptops using rotating private MACs
 	IgnoreTypes         []string         `json:"ignoreTypes"`         // e.g. mobile, media, iot
 	IgnoreHosts         []string         `json:"ignoreHosts"`         // MAC, IP, range, CIDR, name:/vendor:/group: rules
 	HostRules           []HostActionRule `json:"hostRules,omitempty"` // Per-host overrides for known devices
+	Background          BackgroundConfig `json:"background"`          // Independent zero-driver Background Guard sensors
 }
 
 // DefaultActionConfig returns safe defaults (all actions disabled until opted in).

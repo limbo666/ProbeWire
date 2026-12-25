@@ -1217,10 +1217,37 @@ html[data-density="normal"] .data-grid tbody td {
   flex-shrink: 0;
 }
 
+.header-brand-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  margin-left: 4px;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  height: 26px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.header-brand-right .brand-logo-img {
+  width: 30px;
+  height: 20px;
+  padding: 1px 2px;
+}
+.header-brand-right .app-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.header-brand-right .app-ver {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
 .tab-about {
   min-height: 40px !important;
   padding: 0 10px !important;
-  margin-left: 2px;
+  margin-left: 0;
 }
 .header-actions .tab-about.active {
   color: var(--text-strong);
@@ -1526,6 +1553,11 @@ html[data-density="normal"] .data-grid tbody td {
   flex-direction: column;
   z-index: 85;
   overflow: hidden;
+  resize: both;
+  min-width: 440px;
+  min-height: 320px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100vh - 12px);
 }
 
 .diag-titlebar {
@@ -2613,6 +2645,87 @@ html[data-density="normal"] .data-grid tbody td {
 }
 .inline-action-link:hover {
   color: var(--accent-hover);
+}
+
+/* Column Chooser & Reorder Popover + Drag-Drop Header Cues */
+.columns-panel {
+  position: fixed;
+  width: 248px;
+  max-height: min(440px, calc(100vh - 24px));
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  z-index: 138;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.col-list-wrap {
+  padding: 5px 6px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.col-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 5px;
+  border-radius: 2px;
+  font-size: 12px;
+}
+.col-item:hover {
+  background: var(--hover);
+}
+.col-item-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.col-item-move {
+  display: inline-flex;
+  gap: 2px;
+}
+.col-item-move button {
+  width: 20px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel-alt);
+  color: var(--text);
+  font-size: 10px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.col-item-move button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+.col-item-move button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.col-hint {
+  padding: 5px 8px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--panel-alt);
+  font-size: 10.5px;
+}
+
+#hostTableHeadRow th {
+  cursor: pointer;
+}
+#hostTableHeadRow th.col-drag-over {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--hover);
 }
 
 .toast {

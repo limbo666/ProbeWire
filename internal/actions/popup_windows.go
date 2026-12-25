@@ -45,6 +45,7 @@ var (
 
 const (
 	wsPopup          = 0x80000000
+	csDblClks        = 0x0008
 	wsExTopmost      = 0x00000008
 	wsExToolWindow   = 0x00000080
 	wsExNoActivate   = 0x08000000
@@ -52,6 +53,7 @@ const (
 	wmDestroy        = 0x0002
 	wmPaint          = 0x000F
 	wmLButtonUp      = 0x0202
+	wmLButtonDblClk  = 0x0203
 	wmRButtonUp      = 0x0205
 	wmTimer          = 0x0113
 	spiGetWorkArea   = 0x0030
@@ -67,6 +69,7 @@ const (
 	fwSemiBold       = 600
 	fwBold           = 700
 	timerDismissID   = 1
+	timerClickID     = 2
 	popupWidth       = 352
 	popupHeight      = 104
 	popupMargin      = 14
@@ -131,9 +134,18 @@ var (
 	popupRegErr  error
 	popupClass   *uint16
 	popupMu      sync.Mutex
-	popupStates  = map[uintptr]*popupData{}
-	popupSlots   [maxPopupSlots]bool
+	popupStates   = map[uintptr]*popupData{}
+	popupSlots    [maxPopupSlots]bool
+	popupFocusCB  func()
+	procGetDblClk = modUser32.NewProc("GetDoubleClickTime")
 )
+
+// SetPopupFocusHook registers a callback invoked when the user double-clicks a corner popup.
+func SetPopupFocusHook(fn func()) {
+	popupMu.Lock()
+	popupFocusCB = fn
+	popupMu.Unlock()
+}
 
 // BGR COLORREF helper (Windows GDI uses 0x00BBGGRR).
 func rgb(r, g, b uint32) uint32 {
@@ -183,6 +195,7 @@ func ensurePopupClass() error {
 		cb := syscall.NewCallback(popupWndProc)
 		wc := wndClassExW{
 			Size:      uint32(unsafe.Sizeof(wndClassExW{})),
+			Style:     csDblClks,
 			WndProc:   cb,
 			Instance:  inst,
 			Cursor:    cursor,
@@ -209,13 +222,34 @@ func popupWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		}
 		procEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
 		return 0
-	case wmLButtonUp, wmRButtonUp:
+	case wmLButtonDblClk:
 		procKillTimer.Call(hwnd, timerDismissID)
+		procKillTimer.Call(hwnd, timerClickID)
+		popupMu.Lock()
+		fn := popupFocusCB
+		popupMu.Unlock()
+		procDestroyWindow.Call(hwnd)
+		if fn != nil {
+			go fn()
+		}
+		return 0
+	case wmLButtonUp:
+		// Delay single-click dismiss by the OS double-click window so double-click can focus main app.
+		dblMs, _, _ := procGetDblClk.Call()
+		if dblMs < 150 || dblMs > 800 {
+			dblMs = 350
+		}
+		procSetTimer.Call(hwnd, timerClickID, dblMs, 0)
+		return 0
+	case wmRButtonUp:
+		procKillTimer.Call(hwnd, timerDismissID)
+		procKillTimer.Call(hwnd, timerClickID)
 		procDestroyWindow.Call(hwnd)
 		return 0
 	case wmTimer:
-		if wParam == timerDismissID {
+		if wParam == timerDismissID || wParam == timerClickID {
 			procKillTimer.Call(hwnd, timerDismissID)
+			procKillTimer.Call(hwnd, timerClickID)
 			procDestroyWindow.Call(hwnd)
 		}
 		return 0
@@ -262,8 +296,8 @@ func paintPopup(hdc uintptr, pd *popupData) {
 	fill(rect{1, 1, 5, popupHeight - 1}, pd.accent)
 
 	procSetBkMode.Call(hdc, transparentBk)
-	drawText(pd.title, rect{14, 5, popupWidth - 88, 25}, pd.accent, 13, fwBold, dtLeft|dtSingleLine|dtEndEllipsis)
-	drawText("click to dismiss", rect{popupWidth - 102, 7, popupWidth - 10, 25}, pd.textSub, 11, fwNormal, dtRight|dtSingleLine)
+	drawText(pd.title, rect{14, 5, popupWidth - 134, 25}, pd.accent, 13, fwBold, dtLeft|dtSingleLine|dtEndEllipsis)
+	drawText("click: dismiss • 2×: open", rect{popupWidth - 138, 7, popupWidth - 10, 25}, pd.textSub, 10, fwNormal, dtRight|dtSingleLine)
 	drawText(pd.headline, rect{14, 34, popupWidth - 12, 54}, pd.textMain, 14, fwSemiBold, dtLeft|dtSingleLine|dtEndEllipsis)
 	drawText(pd.details, rect{14, 56, popupWidth - 12, 82}, pd.textSub, 12, fwNormal, dtLeft|dtWordBreak|dtEndEllipsis)
 	drawText(pd.footer, rect{14, 83, popupWidth - 12, 99}, pd.textSub, 11, fwNormal, dtLeft|dtSingleLine|dtEndEllipsis)

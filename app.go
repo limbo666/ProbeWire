@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/probewire/probewire/internal/actions"
+	"github.com/probewire/probewire/internal/autostart"
+	"github.com/probewire/probewire/internal/bgwatch"
 	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
@@ -21,7 +23,9 @@ import (
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
 	"github.com/probewire/probewire/internal/netfp"
+	"github.com/probewire/probewire/internal/tray"
 	"github.com/probewire/probewire/internal/version"
+	"github.com/probewire/probewire/internal/winbounds"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -31,6 +35,9 @@ type App struct {
 	engine        *core.Engine
 	tracker       *monitor.Tracker
 	dispatcher    *actions.Dispatcher
+	guard         *bgwatch.Guard
+	trayIcon      *tray.Tray
+	quitting      bool
 	mu            sync.Mutex
 	scanning      bool
 	monitoring    bool
@@ -60,6 +67,40 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.dispatcher.SetTheme(a.engine.GetSettings().Theme)
+	a.guard = bgwatch.NewGuard(bgwatch.Callbacks{
+		OnEvent:       a.handleGuardEvent,
+		GetTargets:    a.heartbeatTargets,
+		IsKnownOnline: a.isHostKnownOnline,
+		GetNetSig:     a.currentNetSig,
+		OnNetChanged: func(_, _ string) {
+			if det, err := a.engine.NetFP.Detect(""); err == nil {
+				a.mu.Lock()
+				a.activeFP = det
+				a.mu.Unlock()
+				wailsRuntime.EventsEmit(a.ctx, "netfp:active", det)
+			}
+		},
+	})
+	a.guard.Apply(a.engine.GetSettings().Monitor.Actions.Background)
+	actions.SetPopupFocusHook(a.showMainWindow)
+	if tr, err := tray.Start(tray.Callbacks{
+		GetSnapshot:     a.traySnapshot,
+		OnOpen:          a.showMainWindow,
+		OnToggleWatch:   func() { a.emitUI("ui:toggle-watch", nil) },
+		OnScanNow:       func() { a.showMainWindow(); a.emitUI("ui:run-scan", nil) },
+		OnOpenDiag:      func() { a.showMainWindow(); a.emitUI("ui:open-diag", nil) },
+		OnOpenWiFi:      func() { a.showMainWindow(); a.emitUI("ui:navigate", "wifi") },
+		OnToggleActions: a.trayToggleActions,
+		OnTogglePopup:   a.trayTogglePopup,
+		OnToggleSound:   a.trayToggleSound,
+		OnToggleSnooze:  a.trayToggleSnooze,
+		OnOpenEvents:    func() { a.showMainWindow(); a.emitUI("ui:navigate", "events") },
+		OnOpenOptions:     func() { a.showMainWindow(); a.emitUI("ui:open-options", "actions") },
+		OnToggleAutoStart: a.trayToggleAutoStart,
+		OnExit:            a.QuitApp,
+	}); err == nil {
+		a.trayIcon = tr
+	}
 	a.dispatcher.SetLogHook(func(entry actions.LogEntry) {
 		if a.ctx != nil {
 			wailsRuntime.EventsEmit(a.ctx, "action:log", entry)
@@ -78,8 +119,57 @@ func (a *App) startup(ctx context.Context) {
 			_ = a.engine.Store.SaveEvents(a.engine.GetSettings().ActiveProfileID, a.tracker.Events())
 		}
 	})
+	// Restore remembered main window position/size safely across multi-monitor setups.
+	a.restoreMainWindowBounds(ctx)
 	// Restore saved snapshot/events on startup only if user opted in to cross-run persistence.
 	a.restoreActiveProfileSession()
+}
+
+func (a *App) restoreMainWindowBounds(ctx context.Context) {
+	b := a.engine.GetSettings().MainWindow
+	if b == nil {
+		return
+	}
+	if b.Width >= 620 && b.Height >= 480 && winbounds.IsVisibleOnAnyMonitor(b.X, b.Y, b.Width, b.Height) {
+		wailsRuntime.WindowSetSize(ctx, b.Width, b.Height)
+		wailsRuntime.WindowSetPosition(ctx, b.X, b.Y)
+	} else {
+		wailsRuntime.WindowCenter(ctx)
+	}
+	if b.Maximized {
+		wailsRuntime.WindowMaximise(ctx)
+	}
+}
+
+func (a *App) saveMainWindowBounds(ctx context.Context) {
+	if ctx == nil || wailsRuntime.WindowIsMinimised(ctx) {
+		return
+	}
+	s := a.engine.GetSettings()
+	maxed := wailsRuntime.WindowIsMaximised(ctx)
+	if maxed {
+		prev := s.MainWindow
+		if prev == nil {
+			prev = &models.WindowBounds{X: 80, Y: 60, Width: 1360, Height: 840}
+		}
+		prev.Maximized = true
+		s.MainWindow = prev
+		_ = a.engine.SaveSettings(s)
+		return
+	}
+	x, y := wailsRuntime.WindowGetPosition(ctx)
+	w, h := wailsRuntime.WindowGetSize(ctx)
+	if w < 620 || h < 480 || !winbounds.IsVisibleOnAnyMonitor(x, y, w, h) {
+		return
+	}
+	s.MainWindow = &models.WindowBounds{
+		X:         x,
+		Y:         y,
+		Width:     w,
+		Height:    h,
+		Maximized: false,
+	}
+	_ = a.engine.SaveSettings(s)
 }
 
 func (a *App) restoreActiveProfileSession() {
@@ -222,10 +312,265 @@ func (a *App) ImportBackup() (bool, error) {
 	return true, nil
 }
 
-func (a *App) shutdown(_ context.Context) {
+func (a *App) showMainWindow() {
+	if a.ctx == nil {
+		return
+	}
+	wailsRuntime.WindowUnminimise(a.ctx)
+	wailsRuntime.WindowShow(a.ctx)
+	wailsRuntime.Show(a.ctx)
+}
+
+func (a *App) emitUI(name string, payload interface{}) {
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, name, payload)
+	}
+}
+
+func (a *App) beforeClose(ctx context.Context) bool {
+	a.saveMainWindowBounds(ctx)
+	a.mu.Lock()
+	quit := a.quitting
+	a.mu.Unlock()
+	if quit {
+		return false
+	}
+	s := a.engine.GetSettings()
+	action := strings.ToLower(strings.TrimSpace(s.CloseAction))
+	if action == "" && s.MinimizeToTray {
+		action = "tray"
+	}
+	switch action {
+	case "tray":
+		wailsRuntime.WindowHide(ctx)
+		return true
+	case "exit":
+		if a.trayIcon != nil {
+			a.trayIcon.Stop()
+		}
+		return false
+	default: // ask user via themed in-app modal
+		a.emitUI("ui:confirm-close", nil)
+		return true
+	}
+}
+
+// HideToTray hides the main window to the Windows System Tray while Watch & actions keep running.
+func (a *App) HideToTray() {
+	if a.ctx != nil {
+		a.saveMainWindowBounds(a.ctx)
+		wailsRuntime.WindowHide(a.ctx)
+	}
+}
+
+// QuitApp exits ProbeWire cleanly even when MinimizeToTray is enabled.
+func (a *App) QuitApp() {
+	a.mu.Lock()
+	a.quitting = true
+	a.mu.Unlock()
+	if a.trayIcon != nil {
+		a.trayIcon.Stop()
+	}
+	if a.ctx != nil {
+		wailsRuntime.Quit(a.ctx)
+	}
+}
+
+func (a *App) traySnapshot() tray.Snapshot {
+	a.mu.Lock()
+	watching := a.monitoring
+	sweeping := a.scanning
+	next := a.nextSweepSec
+	a.mu.Unlock()
+	st := a.tracker.Status(watching, sweeping, next)
+	s := a.engine.GetSettings()
+	ac := s.Monitor.Actions
+	rem := a.dispatcher.SnoozeRemaining()
+	snoozed := rem > 0
+	remMin := int((rem + time.Minute - 1) / time.Minute)
+	status := fmt.Sprintf("ProbeWire • Idle (%d online)", st.OnlineCount)
+	if watching {
+		status = fmt.Sprintf("ProbeWire • Watching (%d online)", st.OnlineCount)
+	} else if sweeping {
+		status = "ProbeWire • Scanning…"
+	}
+	if snoozed {
+		status += " [Snoozed]"
+	} else if ac.ActionsMuted {
+		status += " [Muted]"
+	}
+	tip := status
+	if watching {
+		tip = fmt.Sprintf("ProbeWire — Watch: %d online, %d new, %d offline", st.OnlineCount, st.NewCount, st.OfflineCount)
+	}
+	badge := ""
+	guardOn := a.guard != nil && a.guard.Running()
+	switch {
+	case snoozed || ac.ActionsMuted:
+		badge = "muted"
+	case st.UnreadEvents > 0:
+		badge = "alert"
+	case watching || guardOn:
+		badge = "active"
+	}
+	return tray.Snapshot{
+		StatusLine:         status,
+		Tooltip:            tip,
+		Badge:              badge,
+		Watching:           watching,
+		ActionsEnabled:     !ac.ActionsMuted,
+		PopupEnabled:       ac.PopupEnabled,
+		SoundEnabled:       ac.SoundEnabled || s.Monitor.NotifySound,
+		Snoozed:            snoozed,
+		SnoozeRemainingMin: remMin,
+		UnreadEvents:       st.UnreadEvents,
+		AutoStart:          autostart.IsEnabled(),
+	}
+}
+
+// GetAutoStart reports whether ProbeWire starts silently in the tray on Windows sign-in.
+func (a *App) GetAutoStart() bool {
+	return autostart.IsEnabled()
+}
+
+// SetAutoStart enables or disables per-user Windows sign-in autostart (no admin required).
+func (a *App) SetAutoStart(enabled bool) error {
+	if err := autostart.Set(enabled); err != nil {
+		return err
+	}
+	a.emitUI("autostart:updated", enabled)
+	a.emitMonitorStatus()
+	return nil
+}
+
+func (a *App) trayToggleAutoStart() {
+	_ = a.SetAutoStart(!autostart.IsEnabled())
+}
+
+func (a *App) trayToggleActions() {
+	s := a.engine.GetSettings()
+	s.Monitor.Actions.ActionsMuted = !s.Monitor.Actions.ActionsMuted
+	_ = a.SaveSettings(s)
+	a.emitUI("settings:updated", s)
+	a.emitMonitorStatus()
+}
+
+func (a *App) trayTogglePopup() {
+	s := a.engine.GetSettings()
+	s.Monitor.Actions.PopupEnabled = !s.Monitor.Actions.PopupEnabled
+	_ = a.SaveSettings(s)
+	a.emitUI("settings:updated", s)
+}
+
+func (a *App) trayToggleSound() {
+	s := a.engine.GetSettings()
+	next := !(s.Monitor.Actions.SoundEnabled || s.Monitor.NotifySound)
+	s.Monitor.Actions.SoundEnabled = next
+	s.Monitor.NotifySound = next
+	_ = a.SaveSettings(s)
+	a.emitUI("settings:updated", s)
+}
+
+func (a *App) trayToggleSnooze() {
+	if a.dispatcher.SnoozeRemaining() > 0 {
+		a.dispatcher.SetSnooze(0)
+	} else {
+		a.dispatcher.SetSnooze(1 * time.Hour)
+	}
+	a.emitMonitorStatus()
+}
+
+func (a *App) handleGuardEvent(ev models.ChangeEvent) {
+	if a.ctx == nil {
+		return
+	}
+	wailsRuntime.EventsEmit(a.ctx, "monitor:event", ev)
+	actCfg := a.engine.GetSettings().Monitor.Actions
+	if a.engine.GetSettings().Monitor.NotifySound {
+		actCfg.SoundEnabled = true
+	}
+	a.dispatcher.Dispatch(actCfg, ev)
+	if a.trayIcon != nil {
+		a.trayIcon.UpdateTooltip(a.traySnapshot().Tooltip)
+	}
+}
+
+func (a *App) heartbeatTargets() []bgwatch.Target {
+	a.mu.Lock()
+	hosts := append([]models.Host(nil), a.lastScan.Hosts...)
+	a.mu.Unlock()
+	if len(hosts) == 0 {
+		return nil
+	}
+	rules := a.engine.GetSettings().Monitor.Actions.HostRules
+	ruleByKey := make(map[string]models.HostActionRule, len(rules))
+	for _, r := range rules {
+		ruleByKey[strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(r.Key), "-", ":"))] = r
+	}
+	// Prioritize important/known hosts (custom rule, alias, color tag, gateway, server/router/camera/nas).
+	var out []bgwatch.Target
+	for _, h := range hosts {
+		mac := strings.ToUpper(strings.TrimSpace(h.MAC))
+		if r, ok := ruleByKey[mac]; ok && r.Mode == "mute" {
+			continue
+		}
+		if r, ok := ruleByKey[h.IP]; ok && r.Mode == "mute" {
+			continue
+		}
+		important := h.IsGateway || h.Alias != "" || h.Color != "" || h.DeviceType == "router" || h.DeviceType == "server" || h.DeviceType == "camera" || h.DeviceType == "nas"
+		if _, hasRule := ruleByKey[mac]; hasRule {
+			important = true
+		}
+		if _, hasRule := ruleByKey[h.IP]; hasRule {
+			important = true
+		}
+		if !important {
+			continue
+		}
+		name := h.Alias
+		if name == "" {
+			name = h.Hostname
+		}
+		if name == "" {
+			name = h.HTTPTitle
+		}
+		out = append(out, bgwatch.Target{
+			IP: h.IP, MAC: h.MAC, Name: name, Vendor: h.Vendor, DeviceType: h.DeviceType, Group: h.Group,
+		})
+	}
+	return out
+}
+
+func (a *App) isHostKnownOnline(ip string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, h := range a.lastScan.Hosts {
+		if h.IP == ip && h.Online {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) currentNetSig() string {
+	det, err := a.engine.NetFP.Detect("")
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s (%s, gw %s)", det.Adapter, det.CIDR, det.GatewayIP)
+}
+
+func (a *App) shutdown(ctx context.Context) {
+	a.saveMainWindowBounds(ctx)
+	if a.guard != nil {
+		a.guard.Stop()
+	}
 	a.StopDiag()
 	a.StopMonitor()
 	a.StopScan()
+	if a.trayIcon != nil {
+		a.trayIcon.Stop()
+	}
 }
 
 // GetVersion returns the app semantic version.
@@ -283,8 +628,16 @@ func (a *App) SaveSettings(settings models.AppSettings) error {
 	if settings.Monitor.IntervalSec <= 0 {
 		settings.Monitor = models.DefaultMonitorConfig()
 	}
+	if settings.CloseAction == "tray" {
+		settings.MinimizeToTray = true
+	} else if settings.CloseAction == "exit" || settings.CloseAction == "" {
+		settings.MinimizeToTray = false
+	}
 	a.dispatcher.SetTheme(settings.Theme)
 	a.tracker.SetConfig(settings.Monitor)
+	if a.guard != nil {
+		a.guard.Apply(settings.Monitor.Actions.Background)
+	}
 	return a.engine.SaveSettings(settings)
 }
 
@@ -294,7 +647,11 @@ func (a *App) emitMonitorStatus() {
 	sweeping := a.scanning
 	next := a.nextSweepSec
 	a.mu.Unlock()
-	wailsRuntime.EventsEmit(a.ctx, "monitor:status", a.tracker.Status(active, sweeping, next))
+	st := a.tracker.Status(active, sweeping, next)
+	if a.trayIcon != nil {
+		a.trayIcon.UpdateTooltip(a.traySnapshot().Tooltip)
+	}
+	wailsRuntime.EventsEmit(a.ctx, "monitor:status", st)
 }
 
 func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamPreliminary bool) (models.ScanSummary, []models.Host, []models.ChangeEvent, error) {

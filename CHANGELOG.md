@@ -2,6 +2,23 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [0.7.0] - 2026-12-25
+### Added
+- **Native Windows System Tray** (`internal/tray`, zero extra deps via `shell32.dll!Shell_NotifyIconW`):
+  - Uses ProbeWire's embedded `PW` icon with a live **dynamic status dot** (**green** = Watching / Background Guard active, **red** = unread alerts, **grey** = Muted / Snoozed) and hover tooltip summarizing Watch status.
+  - **`Start with Windows` (`--tray`)** opt-in toggle (`internal/autostart`, per-user `HKCU\...\Run`, no Admin required) in **Options → General**, tray menu, and CLI (`probewire-cli autostart [status|on|off]`), plus `--tray` launch flag.
+  - **`Scan automatically on startup`** opt-in setting in **Options → General** with **`Known networks only`** guard (auto-scans saved/kept networks so you never open to an empty list, while staying quiet on unfamiliar Wi-Fi).
+  - **Selectable & Reorderable Monitor Columns** (`Columns ▾` button, right-click any column header, or **drag-and-drop column headers** directly in the table), persisted across runs in `AppSettings`.
+  - **Multi-Monitor Window Memory** (`internal/winbounds`): remembers position, size, and maximized state for the **Main Window** (verified against attached monitors via `MonitorFromRect` so disconnected displays never strand the window off-screen; supports negative coordinates) and the resizable **Host Diagnostic** window.
+  - Left-click / double-click restores & focuses ProbeWire; right-click opens the compact context menu (**Open ProbeWire**, **Start/Stop Watch**, **Run Scan Now**, **Host Diagnostic…**, **Wi-Fi Analyzer**, **✓ Actions Enabled**, **✓ Corner Popups**, **✓ Alert Sound**, **Snooze Alerts (1 hour)**, **Events (N unread)**, **Options…**, **Exit ProbeWire**).
+  - **Double-click Corner Popup** restores & focuses the main ProbeWire window (`CS_DBLCLKS`, `SetPopupFocusHook`); single left-click / right-click dismisses.
+  - **Options → General (`When Closing Window (×)`):** choose **Ask every time** *(default — opens a themed dialog with **Minimize to Tray**, **Exit**, **Cancel**, and **Remember my choice**)*, **Minimize to System Tray**, or **Exit ProbeWire**.
+- **Background Guard (Zero-Driver Sensors Independent of Full Watch)** (`internal/bgwatch`, **Options → Event Actions**, CLI `guard`):
+  - **Passive Multicast Listener (`mDNS / SSDP`)** — zero scan traffic; catches announcing devices immediately with a 5-min dedup cooldown.
+  - **Known-Host Heartbeat** — lightweight `SendARP` + ICMP probe (`5–120s`, default `10s`, 2-miss hysteresis) targeting only your gateway, servers, cameras, NAS, and tagged/ruled hosts.
+  - **OS Network-Change Hook** (`iphlpapi.dll!NotifyIpInterfaceChange`) — instant push event (`NET_CHANGED`) when this PC switches Wi-Fi, subnet, or gateway, automatically refreshing the active Network Fingerprint.
+  - Status strip shows a clickable **`Guard: Passive+HB+Net`** pill when active; full **Watch Mode** remains available for deep periodic subnet & port sweeps.
+
 ## [0.6.0] - 2026-12-25
 ### Added
 - **Automated Event Actions** (`internal/actions`, **Options → Event Actions**, CLI `watch` flags & `action-test`):

@@ -8,14 +8,8 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Global Application Header: Brand + Primary Navigation + Global Actions -->
+    <!-- Global Application Header: Primary Navigation + Global Actions + Logo/Brand/Version + About -->
     <header class="app-header">
-      <div class="title-mark" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
-        <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
-        <span class="app-title">ProbeWire</span>
-        <span id="versionLabel" class="app-ver">0.6.0</span>
-      </div>
-
       <nav class="tab-strip" role="tablist" aria-label="Primary navigation">
         <button class="tab active" data-tab="monitor" title="LAN Monitor: subnet discovery, Watch mode, color groups, baseline lock &amp; host inspector">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -59,6 +53,11 @@
         <button id="openDiagBtn" class="btn btn-sm" title="Open Host Diagnostic window (continuous GUI ping, ARP &amp; TCP test for any IP — even offline hosts)">Diag</button>
         <button id="openOptionsBtn" class="btn btn-sm" title="Open Program Options &amp; Network Profiles (Ctrl+,)">Options…</button>
         <button id="themeToggleBtn" class="btn btn-sm" title="Switch between Neutral Dark and Neutral Light themes">Light</button>
+        <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
+          <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
+          <span class="app-title">ProbeWire</span>
+          <span id="versionLabel" class="app-ver">0.7.0</span>
+        </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
             <circle cx="8" cy="8" r="6" />
@@ -185,6 +184,7 @@
         <button id="clearFiltersQuickBtn" class="btn btn-sm hidden" title="Clear all active filters">Reset Filters</button>
 
         <div class="fb-group" title="Visual organization">
+          <button id="columnsBtn" type="button" class="btn btn-sm" title="Show/hide and reorder Monitor table columns (or drag column headers)">Columns ▾</button>
           <label class="check-inline" title="Group rows together by their assigned color tag (then sorted by IP)"><input id="groupByColorChk" type="checkbox" /> Group by Color</label>
           <button type="button" class="help-q" data-help="color-group" aria-label="Help: Color Grouping and Type Overrides">?</button>
         </div>
@@ -219,6 +219,7 @@
             <span>Missing: <strong id="mcMissing" class="c-warn">0</strong></span>
             <span>Offline: <strong id="mcOffline" class="c-err">0</strong></span>
           </div>
+          <button id="monGuardPill" type="button" class="link-mini mono hidden" title="Background Guard active (works even when Watch Mode is stopped) — click to configure"></button>
           <button id="monActionsPill" type="button" class="link-mini mono hidden" title="Automated Event Actions enabled — click to configure in Options → Event Actions"></button>
           <span id="monCountdown" class="mon-countdown mono"></span>
         </div>
@@ -244,16 +245,16 @@
         <div class="grid-pane">
           <table class="data-grid">
             <thead>
-              <tr>
+              <tr id="hostTableHeadRow">
                 <th data-sort="monitorState" class="sortable">State</th>
-                <th data-sort="color" class="sortable col-color" title="Click any swatch to assign a color group tag; click header to sort by color">Color</th>
+                <th data-sort="color" class="sortable col-color">Color</th>
                 <th data-sort="ip" class="sortable">IP Address</th>
                 <th data-sort="name" class="sortable">Name / Title</th>
                 <th data-sort="mac" class="sortable">MAC Address</th>
                 <th data-sort="vendor" class="sortable">Vendor</th>
                 <th data-sort="deviceType" class="sortable">Type</th>
                 <th data-sort="rttMs" class="sortable col-num">RTT</th>
-                <th id="thReliability" data-sort="reliabilityPct" class="sortable col-num hidden" title="Appears automatically once Watch collects enough sweeps (see Options → Monitoring)">Rel.</th>
+                <th id="thReliability" data-sort="reliabilityPct" class="sortable col-num hidden">Rel.</th>
                 <th data-sort="ports" class="sortable">Ports</th>
                 <th>Discovery / Change</th>
               </tr>
@@ -532,14 +533,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v0.6.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v0.7.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">0.6.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">0.7.0</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -572,7 +573,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v0.6.0</span>
+        <span id="statusVer">v0.7.0</span>
       </div>
     </footer>
   </div>
@@ -582,6 +583,19 @@
 
   <!-- Inline Device Type Picker Popover (supports presets + custom type!) -->
   <div id="typePicker" class="type-picker hidden" role="menu" aria-label="Set device type"></div>
+
+  <!-- Column Chooser & Reorder Popover (Columns ▾ or right-click header) -->
+  <div id="columnsPanel" class="columns-panel hidden" role="dialog" aria-label="Customize table columns">
+    <div class="hp-head">
+      <strong>Monitor Columns</strong>
+      <div class="fp-header-actions">
+        <button id="colResetBtn" type="button" class="link-mini">Reset</button>
+        <button id="colCloseBtn" type="button" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+      </div>
+    </div>
+    <div id="colListWrap" class="col-list-wrap"></div>
+    <div class="col-hint tag-muted">Tip: drag any column header directly in the table to reorder.</div>
+  </div>
 
   <!-- Shared Context-Sensitive Help Popover (triggered by ? buttons) -->
   <div id="helpPopover" class="help-popover hidden" role="dialog" aria-label="Control explanation">
@@ -642,6 +656,32 @@
           <button id="nmRuleBtn" type="button" class="btn" title="Configure per-host Event Action rule for this device">Action Rule…</button>
           <button id="nmCancelBtn" type="button" class="btn">Cancel</button>
           <button id="nmSaveBtn" type="button" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Close-to-Tray Confirmation Modal (shown when CloseAction is "Ask") -->
+  <div id="closeConfirmModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Close ProbeWire">
+    <div class="note-modal" style="width:min(440px,100%)">
+      <div class="note-modal-head">
+        <strong>Close ProbeWire?</strong>
+        <button id="ccCloseBtn" type="button" class="btn btn-icon btn-sm" title="Cancel (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <p style="margin:0;line-height:1.45;color:var(--text)">
+          ProbeWire can stay running in the <strong>Windows System Tray</strong> so Watch Mode, alerts, and corner popups keep working in the background.
+        </p>
+        <label class="check-row" style="margin-top:4px">
+          <input id="ccRememberChk" type="checkbox" checked />
+          <span>Remember my choice <span class="tag-muted">(change anytime in Options → General)</span></span>
+        </label>
+      </div>
+      <div class="note-modal-foot">
+        <button id="ccCancelBtn" type="button" class="btn">Cancel</button>
+        <div class="note-modal-foot-btns">
+          <button id="ccExitBtn" type="button" class="btn">Exit</button>
+          <button id="ccTrayBtn" type="button" class="btn btn-primary">Minimize to Tray</button>
         </div>
       </div>
     </div>
@@ -766,8 +806,21 @@
                   <option value="deep">Deep</option>
                 </select>
               </div>
+              <div class="form-row">
+                <label for="setCloseAction">When Closing Window (×)</label>
+                <select id="setCloseAction">
+                  <option value="">Ask every time</option>
+                  <option value="tray">Minimize to System Tray</option>
+                  <option value="exit">Exit ProbeWire</option>
+                </select>
+              </div>
             </div>
             <label class="check-row" style="margin-top:6px"><input id="setGroupByColor" type="checkbox" /> Group hosts by Color tag by default</label>
+            <label class="check-row" style="margin-top:4px"><input id="setAutoStart" type="checkbox" /> Start with Windows silently in System Tray (<code>--tray</code>, current user only)</label>
+            <div class="act-inline-row" style="margin-top:4px">
+              <label class="check-inline"><input id="setScanOnStartup" type="checkbox" /> Scan automatically on startup</label>
+              <label class="check-inline" title="Skip automatic scan on unfamiliar networks (cafes/hotels)"><input id="setScanStartupKnown" type="checkbox" checked /> Known networks only</label>
+            </div>
           </div>
 
           <!-- Scanning -->
@@ -851,7 +904,22 @@
           <!-- Event Actions (Sound / Webhook / Script) -->
           <div id="pcat-actions" class="prefs-page">
             <h3>Automated Event Actions <button type="button" class="help-q" data-help="actions" aria-label="Help: Automated Event Actions">?</button></h3>
-            <p class="help-text">React automatically when <strong>Watch Mode</strong> detects changes (<code>BASELINE</code> startup events are always skipped). Scripts run silently with no flashing console windows.</p>
+            <p class="help-text">React automatically when <strong>Background Guard</strong> or <strong>Watch Mode</strong> detects changes (<code>BASELINE</code> startup events are always skipped). Scripts run silently with no flashing console windows.</p>
+
+            <fieldset class="group-box" style="margin-bottom:8px">
+              <legend>Background Guard (No Full Subnet Scan Needed)</legend>
+              <div class="check-grid">
+                <label class="check-row"><input id="bgPassiveChk" type="checkbox" /> <span><strong>Passive Multicast Listener</strong> (<code>mDNS / SSDP</code> — 0 scan traffic; hears announcing devices instantly)</span></label>
+                <label class="check-row"><input id="bgNetChangeChk" type="checkbox" /> <span><strong>Network-Change Hook</strong> (OS push callback when this PC switches Wi-Fi, subnet, or gateway)</span></label>
+              </div>
+              <div class="act-inline-row" style="margin-top:6px">
+                <label class="check-inline"><input id="bgHeartbeatChk" type="checkbox" /> <span><strong>Known-Host Heartbeat</strong> (fast ARP/ICMP only on gateway, servers, cameras, NAS &amp; tagged/ruled hosts)</span></label>
+                <label class="inline-field"><span>Every</span><input id="bgHeartbeatSec" type="number" min="5" max="120" value="10" style="width:54px" /><span>sec</span></label>
+              </div>
+              <div class="tag-muted" style="font-size:11px;margin-top:5px">
+                <strong>When to use Watch instead:</strong> Full periodic <strong>Watch Mode</strong> sweeps every IP &amp; port in the subnet (catches silent devices, open/closed ports &amp; duplicate MACs).
+              </div>
+            </fieldset>
 
             <fieldset class="group-box">
               <legend>Trigger On Events</legend>
@@ -864,6 +932,7 @@
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="DUP_MAC" checked /> <span><code>DUP_MAC</code> (conflict)</span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="PORT_OPENED" /> <span><code>PORT_OPENED</code></span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="PORT_CLOSED" /> <span><code>PORT_CLOSED</code></span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="NET_CHANGED" /> <span><code>NET_CHANGED</code> (PC network)</span></label>
               </div>
             </fieldset>
 

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.6.0-0e639c" alt="Version 0.6.0" />
+  <img src="https://img.shields.io/badge/version-0.7.0-0e639c" alt="Version 0.7.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -31,7 +31,13 @@
 
 ---
 
-## Key Features (v0.6.0)
+## Key Features (v0.7.0)
+
+- **Native Windows System Tray** (`internal/tray`, zero extra dependencies):
+  - Live Watch tooltip, left/double-click restore, right-click menu (**Start/Stop Watch**, **Run Scan Now**, **Host Diagnostic…**, **Wi-Fi Analyzer**, **Actions Enabled**, **Corner Popups**, **Alert Sound**, **Snooze Alerts (1h)**, **Events**, **Options…**, **Exit ProbeWire**), and optional **Minimize to System Tray on close (`×`)**.
+  - **Double-click any Desktop Corner Popup** to restore & focus the main window immediately.
+- **Background Guard (Zero-Driver Sensors Independent of Watch)** (`internal/bgwatch`, CLI `guard`):
+  - **Passive Multicast (`mDNS / SSDP`)**, **Known-Host Heartbeat** (`SendARP` + ICMP on important/tagged hosts only), and **OS Network-Change Hook** (`NotifyIpInterfaceChange`) trigger **Event Actions** directly without running full `/24` Watch sweeps.
 
 - **Automated Event Actions** (**Options → Event Actions**, CLI `watch` & `action-test`):
   - **Desktop Corner Popup (Tray-Ready)**: native topmost, non-focus-stealing Win32 popup styled with ProbeWire's **Dark / Light** theme at any selectable screen corner (`Bottom-Right`, `Bottom-Left`, `Top-Right`, `Top-Left`), auto-dismiss & click-to-dismiss, vertical stacking — works even when minimized/in tray
@@ -211,8 +217,11 @@ ProbeWire/
 - **v0.3.0** — Continuous Watch mode, hysteresis, Events log, leveled menu, responsive layout, Host Diagnostic window
 - **v0.4.0** — Color grouping, manual inline Type editor, Network Profiles, opt-in cross-run persistence, Options window (`Ctrl+,`), IP conflict detector, portable Network Fingerprints, Watch Reliability, new `PW` branding
 - **v0.5.0** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparkline, congestion & overlap chart, best-channel advisor, roaming log, CSV export, CLI `wifi` subcommands)
-- **v0.6.0** — **Automated Event Actions** (Sound / Webhook / silent Script on Watch events + `action-test`), Quick Edit Device dialog, reliable double-click IP/Name actions
-- **Next (v0.7.0)** — SNMP / deeper device inventory & RouterOS / AP wireless client integration
+- **v0.6.0** — **Automated Event Actions** (Popup / Sound / Webhook / silent Script on Watch events, Ignore Rules, Per-Host Rules for known hosts, `action-test`), Quick Edit Device dialog, reliable double-click IP/Name actions
+- **v0.7.0** — **Native Windows System Tray** (zero-dep `Shell_NotifyIconW`, live tooltip, quick mute/snooze/toggle context menu, opt-in minimize-to-tray, double-click corner popup to focus)
+- **Next (v0.8.0)** — **Snapshot Diff Compare** (compare any two saved JSON scans side-by-side)
+- **Planned (v0.9.0)** — **Interactive Network Topology View** (Gateway → AP/Switch → Hosts map)
+- **Planned (v1.0.0)** — Universal **SNMP v1/v2c** inventory (switches, routers, printers, NAS, UPS) + optional vendor AP/router APIs
 
 ---
 

@@ -49,6 +49,8 @@ export function GetActionLog():Promise<Array<actions.LogEntry>>;
 
 export function GetAppInfo():Promise<Record<string, any>>;
 
+export function GetAutoStart():Promise<boolean>;
+
 export function GetDataPath():Promise<string>;
 
 export function GetEvents():Promise<Array<models.ChangeEvent>>;
@@ -72,6 +74,8 @@ export function GetSettings():Promise<models.AppSettings>;
 export function GetVersion():Promise<string>;
 
 export function GetWiFiRoamingLog():Promise<Array<wlan.RoamingEvent>>;
+
+export function HideToTray():Promise<void>;
 
 export function ImportBackup():Promise<boolean>;
 
@@ -97,6 +101,8 @@ export function OpenURL(arg1:string):Promise<void>;
 
 export function PingHost(arg1:string,arg2:number,arg3:number):Promise<models.PingResult>;
 
+export function QuitApp():Promise<void>;
+
 export function RenameFingerprint(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RenewDHCP(arg1:string):Promise<string>;
@@ -116,6 +122,8 @@ export function SaveProfile(arg1:models.NetworkProfile):Promise<models.NetworkPr
 export function SaveSettings(arg1:models.AppSettings):Promise<void>;
 
 export function ScanWiFi(arg1:boolean):Promise<wlan.ScanReport>;
+
+export function SetAutoStart(arg1:boolean):Promise<void>;
 
 export function SetFingerprintAutoMatch(arg1:boolean):Promise<void>;
 

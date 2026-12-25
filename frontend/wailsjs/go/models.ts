@@ -173,6 +173,24 @@ export namespace diag {
 
 export namespace models {
 	
+	export class BackgroundConfig {
+	    passiveEnabled: boolean;
+	    heartbeatEnabled: boolean;
+	    heartbeatSec: number;
+	    netChangeEnabled: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BackgroundConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.passiveEnabled = source["passiveEnabled"];
+	        this.heartbeatEnabled = source["heartbeatEnabled"];
+	        this.heartbeatSec = source["heartbeatSec"];
+	        this.netChangeEnabled = source["netChangeEnabled"];
+	    }
+	}
 	export class HostActionRule {
 	    key: string;
 	    label?: string;
@@ -203,6 +221,7 @@ export namespace models {
 	}
 	export class ActionConfig {
 	    soundEnabled: boolean;
+	    actionsMuted?: boolean;
 	    popupEnabled: boolean;
 	    popupCorner: string;
 	    popupDurationSec: number;
@@ -217,6 +236,7 @@ export namespace models {
 	    ignoreTypes: string[];
 	    ignoreHosts: string[];
 	    hostRules?: HostActionRule[];
+	    background: BackgroundConfig;
 	
 	    static createFrom(source: any = {}) {
 	        return new ActionConfig(source);
@@ -225,6 +245,7 @@ export namespace models {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.soundEnabled = source["soundEnabled"];
+	        this.actionsMuted = source["actionsMuted"];
 	        this.popupEnabled = source["popupEnabled"];
 	        this.popupCorner = source["popupCorner"];
 	        this.popupDurationSec = source["popupDurationSec"];
@@ -239,6 +260,7 @@ export namespace models {
 	        this.ignoreTypes = source["ignoreTypes"];
 	        this.ignoreHosts = source["ignoreHosts"];
 	        this.hostRules = this.convertValues(source["hostRules"], HostActionRule);
+	        this.background = this.convertValues(source["background"], BackgroundConfig);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -341,6 +363,26 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class WindowBounds {
+	    x: number;
+	    y: number;
+	    width: number;
+	    height: number;
+	    maximized?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WindowBounds(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.maximized = source["maximized"];
+	    }
+	}
 	export class AppSettings {
 	    theme: string;
 	    density: string;
@@ -356,6 +398,14 @@ export namespace models {
 	    ouiUpdatedAt: string;
 	    ouiCount: number;
 	    portableMode: boolean;
+	    minimizeToTray: boolean;
+	    closeAction: string;
+	    scanOnStartup: boolean;
+	    scanOnStartupKnownOnly: boolean;
+	    columnOrder?: string[];
+	    hiddenColumns?: string[];
+	    mainWindow?: WindowBounds;
+	    diagWindow?: WindowBounds;
 	    monitor: MonitorConfig;
 	
 	    static createFrom(source: any = {}) {
@@ -378,6 +428,14 @@ export namespace models {
 	        this.ouiUpdatedAt = source["ouiUpdatedAt"];
 	        this.ouiCount = source["ouiCount"];
 	        this.portableMode = source["portableMode"];
+	        this.minimizeToTray = source["minimizeToTray"];
+	        this.closeAction = source["closeAction"];
+	        this.scanOnStartup = source["scanOnStartup"];
+	        this.scanOnStartupKnownOnly = source["scanOnStartupKnownOnly"];
+	        this.columnOrder = source["columnOrder"];
+	        this.hiddenColumns = source["hiddenColumns"];
+	        this.mainWindow = this.convertValues(source["mainWindow"], WindowBounds);
+	        this.diagWindow = this.convertValues(source["diagWindow"], WindowBounds);
 	        this.monitor = this.convertValues(source["monitor"], MonitorConfig);
 	    }
 	
@@ -399,6 +457,7 @@ export namespace models {
 		    return a;
 		}
 	}
+	
 	export class ChangeEvent {
 	    id: number;
 	    // Go type: time

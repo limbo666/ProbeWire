@@ -36,6 +36,11 @@ func ipToUint32LE(ip net.IP) (uint32, bool) {
 }
 
 // ProbeARP exposes SendARP for targeted host diagnostics.
+// ReadARPTable returns the current Windows IPv4 ARP cache (IP -> uppercase MAC).
+func ReadARPTable() map[string]string {
+	return readARPTable()
+}
+
 func ProbeARP(destIP net.IP) (string, bool) {
 	return sendARP(destIP)
 }

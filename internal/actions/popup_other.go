@@ -18,6 +18,9 @@ func NormalizePopupCorner(corner string) string {
 	}
 }
 
+// SetPopupFocusHook is a no-op stub on non-Windows platforms.
+func SetPopupFocusHook(_ func()) {}
+
 // ShowPopup is a no-op stub on non-Windows platforms.
 func ShowPopup(_ models.ChangeEvent, _ string, _ int, _ string) error {
 	return nil

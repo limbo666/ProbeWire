@@ -176,10 +176,17 @@ function readActionConfig() {
     scriptEnabled: !!el('actScriptEnabled')?.checked,
     scriptCommand: (el('actScriptCmd')?.value || '').trim(),
     events,
+    actionsMuted: !!state.settings?.monitor?.actions?.actionsMuted,
     ignoreRandomizedMac: !!el('actIgnorePriv')?.checked,
     ignoreTypes,
     ignoreHosts,
-    hostRules: state.settings?.monitor?.actions?.hostRules || []
+    hostRules: state.settings?.monitor?.actions?.hostRules || [],
+    background: {
+      passiveEnabled: !!el('bgPassiveChk')?.checked,
+      heartbeatEnabled: !!el('bgHeartbeatChk')?.checked,
+      heartbeatSec: Math.max(5, Math.min(120, Number(el('bgHeartbeatSec')?.value) || 10)),
+      netChangeEnabled: !!el('bgNetChangeChk')?.checked
+    }
   };
 }
 
@@ -202,7 +209,28 @@ function applyActionConfigToUI(ac) {
   if (el('actWebhookToken')) el('actWebhookToken').value = cfg.webhookToken || '';
   if (el('actScriptEnabled')) el('actScriptEnabled').checked = !!cfg.scriptEnabled;
   if (el('actScriptCmd')) el('actScriptCmd').value = cfg.scriptCommand || '';
+  const bg = cfg.background || {};
+  if (el('bgPassiveChk')) el('bgPassiveChk').checked = !!bg.passiveEnabled;
+  if (el('bgHeartbeatChk')) el('bgHeartbeatChk').checked = !!bg.heartbeatEnabled;
+  if (el('bgHeartbeatSec')) el('bgHeartbeatSec').value = String(bg.heartbeatSec || 10);
+  if (el('bgNetChangeChk')) el('bgNetChangeChk').checked = !!bg.netChangeEnabled;
   updateActionsPill(cfg);
+  updateGuardPill(bg);
+}
+
+function updateGuardPill(bg) {
+  const pill = el('monGuardPill');
+  if (!pill) return;
+  const active = [];
+  if (bg?.passiveEnabled) active.push('Passive');
+  if (bg?.heartbeatEnabled) active.push(`HB ${bg.heartbeatSec || 10}s`);
+  if (bg?.netChangeEnabled) active.push('Net');
+  if (!active.length) {
+    pill.classList.add('hidden');
+    return;
+  }
+  pill.textContent = `Guard: ${active.join('+')}`;
+  pill.classList.remove('hidden');
 }
 
 function updateActionsPill(cfg) {
@@ -217,7 +245,7 @@ function updateActionsPill(cfg) {
     pill.classList.add('hidden');
     return;
   }
-  pill.textContent = `Actions: ${active.join('+')}`;
+  pill.textContent = cfg?.actionsMuted ? `Actions: MUTED` : `Actions: ${active.join('+')}`;
   pill.classList.remove('hidden');
 }
 
@@ -285,6 +313,10 @@ function readSettingsFromOptionsUI() {
     density: el('setDensity').value,
     defaultProfile: el('setDefaultProfile').value,
     groupByColor: el('setGroupByColor').checked,
+    scanOnStartup: !!el('setScanOnStartup')?.checked,
+    scanOnStartupKnownOnly: el('setScanStartupKnown') ? !!el('setScanStartupKnown').checked : true,
+    closeAction: el('setCloseAction')?.value ?? '',
+    minimizeToTray: (el('setCloseAction')?.value || '') === 'tray',
     persistResults: el('setPersistResults').checked,
     persistEvents: el('setPersistEvents').checked,
     persistAnnotations: el('setPersistAnnotations').checked,
@@ -297,6 +329,11 @@ function applySettingsToOptionsUI(s) {
   applyTheme(s.theme, s.density);
   el('setDefaultProfile').value = s.defaultProfile || 'standard';
   el('setGroupByColor').checked = !!s.groupByColor;
+  if (el('setScanOnStartup')) el('setScanOnStartup').checked = !!s.scanOnStartup;
+  if (el('setScanStartupKnown')) el('setScanStartupKnown').checked = s.scanOnStartupKnownOnly !== false;
+  const closeAct = s.closeAction || (s.minimizeToTray ? 'tray' : '');
+  if (el('setCloseAction')) el('setCloseAction').value = closeAct;
+  getApp()?.GetAutoStart?.().then((on) => { if (el('setAutoStart')) el('setAutoStart').checked = !!on; });
   el('groupByColorChk').checked = !!s.groupByColor;
   el('setPersistResults').checked = !!s.persistResults;
   el('setPersistEvents').checked = !!s.persistEvents;
@@ -443,6 +480,12 @@ async function init() {
       state.activeFP = det;
       updateStatusFP(det);
     } catch {}
+    if (state.settings.scanOnStartup && el('targetsInput').value.trim()) {
+      const allowAuto = !state.settings.scanOnStartupKnownOnly || !!state.activeFP?.known;
+      if (allowAuto) {
+        setTimeout(() => { if (!state.scanning) el('scanBtn')?.click(); }, 350);
+      }
+    }
   } catch (err) {
     toast(`Init error: ${err}`, 4000);
   }
@@ -1109,31 +1152,201 @@ async function saveHostRuleModal() {
   }
 }
 
+const MONITOR_COLS = [
+  { id: 'state', label: 'State', sort: 'monitorState', cls: '' },
+  { id: 'color', label: 'Color', sort: 'color', cls: 'col-color', title: 'Click any swatch to assign a color group tag; click header to sort by color' },
+  { id: 'ip', label: 'IP Address', sort: 'ip', cls: '', locked: true },
+  { id: 'name', label: 'Name / Title', sort: 'name', cls: '' },
+  { id: 'mac', label: 'MAC Address', sort: 'mac', cls: '' },
+  { id: 'vendor', label: 'Vendor', sort: 'vendor', cls: '' },
+  { id: 'type', label: 'Type', sort: 'deviceType', cls: '' },
+  { id: 'rtt', label: 'RTT', sort: 'rttMs', cls: 'col-num' },
+  { id: 'rel', label: 'Rel.', sort: 'reliabilityPct', cls: 'col-num', autoRel: true, title: 'Appears automatically once Watch collects enough sweeps' },
+  { id: 'ports', label: 'Ports', sort: 'ports', cls: '' },
+  { id: 'via', label: 'Discovery / Change', sort: '', cls: '' }
+];
+const MONITOR_COL_MAP = new Map(MONITOR_COLS.map((c) => [c.id, c]));
+let dragColId = null;
+
+function getColumnOrder() {
+  const saved = Array.isArray(state.settings?.columnOrder) ? state.settings.columnOrder : [];
+  const valid = saved.filter((id) => MONITOR_COL_MAP.has(id));
+  const seen = new Set(valid);
+  for (const c of MONITOR_COLS) {
+    if (!seen.has(c.id)) valid.push(c.id);
+  }
+  return valid;
+}
+
+function getHiddenColumnSet() {
+  const saved = Array.isArray(state.settings?.hiddenColumns) ? state.settings.hiddenColumns : [];
+  return new Set(saved.filter((id) => MONITOR_COL_MAP.has(id) && !MONITOR_COL_MAP.get(id).locked));
+}
+
+function getVisibleColumns(showRel) {
+  const hidden = getHiddenColumnSet();
+  return getColumnOrder()
+    .filter((id) => {
+      const def = MONITOR_COL_MAP.get(id);
+      if (!def || hidden.has(id)) return false;
+      if (def.autoRel && !showRel) return false;
+      return true;
+    })
+    .map((id) => MONITOR_COL_MAP.get(id));
+}
+
+async function saveColumnPrefs(order, hiddenArr) {
+  state.settings.columnOrder = order;
+  state.settings.hiddenColumns = hiddenArr;
+  renderTable();
+  renderColumnsPanel();
+  try { await getApp()?.SaveSettings(state.settings); } catch {}
+}
+
+function openColumnsPanel(anchorBtn) {
+  const pop = el('columnsPanel');
+  if (!pop) return;
+  const wasOpen = !pop.classList.contains('hidden');
+  closeHelpPopover();
+  if (wasOpen && anchorBtn === el('columnsBtn')) {
+    pop.classList.add('hidden');
+    return;
+  }
+  renderColumnsPanel();
+  pop.classList.remove('hidden');
+  if (anchorBtn) {
+    const r = anchorBtn.getBoundingClientRect();
+    let left = r.left;
+    if (left + pop.offsetWidth > window.innerWidth - 8) left = window.innerWidth - pop.offsetWidth - 8;
+    pop.style.left = `${Math.max(8, Math.round(left))}px`;
+    pop.style.top = `${Math.round(r.bottom + 5)}px`;
+  }
+}
+
+function renderColumnsPanel() {
+  const wrap = el('colListWrap');
+  if (!wrap) return;
+  const order = getColumnOrder();
+  const hidden = getHiddenColumnSet();
+  wrap.innerHTML = order.map((id, i) => {
+    const c = MONITOR_COL_MAP.get(id);
+    const checked = !hidden.has(id);
+    return `<div class="col-item">
+      <label class="col-item-label">
+        <input type="checkbox" data-col-chk="${id}" ${checked ? 'checked' : ''} ${c.locked ? 'disabled' : ''} />
+        <span>${esc(c.label)}${c.autoRel ? ' <span class="tag-muted" style="font-size:10px">(auto)</span>' : ''}</span>
+      </label>
+      <span class="col-item-move">
+        <button type="button" data-col-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move left">↑</button>
+        <button type="button" data-col-dn="${i}" ${i === order.length - 1 ? 'disabled' : ''} title="Move right">↓</button>
+      </span>
+    </div>`;
+  }).join('');
+
+  wrap.querySelectorAll('[data-col-chk]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const nextHidden = new Set(getHiddenColumnSet());
+      const id = chk.dataset.colChk;
+      if (chk.checked) nextHidden.delete(id); else nextHidden.add(id);
+      saveColumnPrefs(getColumnOrder(), Array.from(nextHidden));
+    });
+  });
+  wrap.querySelectorAll('[data-col-up]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const i = Number(b.dataset.colUp);
+      if (i <= 0) return;
+      const o = getColumnOrder();
+      [o[i - 1], o[i]] = [o[i], o[i - 1]];
+      saveColumnPrefs(o, Array.from(getHiddenColumnSet()));
+    });
+  });
+  wrap.querySelectorAll('[data-col-dn]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const i = Number(b.dataset.colDn);
+      const o = getColumnOrder();
+      if (i >= o.length - 1) return;
+      [o[i], o[i + 1]] = [o[i + 1], o[i]];
+      saveColumnPrefs(o, Array.from(getHiddenColumnSet()));
+    });
+  });
+}
+
+function renderTableHeader(cols) {
+  const tr = el('hostTableHeadRow');
+  if (!tr) return;
+  tr.innerHTML = cols.map((c) => {
+    const classes = [c.sort ? 'sortable' : '', c.cls || ''];
+    if (c.sort && c.sort === state.sortKey) classes.push(state.sortAsc ? 'sort-asc' : 'sort-desc');
+    return `<th data-col-id="${c.id}" ${c.sort ? `data-sort="${c.sort}"` : ''} class="${classes.filter(Boolean).join(' ')}" draggable="true" title="${esc(c.title ? `${c.title} — drag to reorder` : 'Click to sort • Drag to reorder • Right-click for Columns')}">${esc(c.label)}</th>`;
+  }).join('');
+
+  tr.querySelectorAll('th').forEach((th) => {
+    th.addEventListener('click', () => {
+      const k = th.dataset.sort;
+      if (!k) return;
+      if (state.sortKey === k) state.sortAsc = !state.sortAsc; else { state.sortKey = k; state.sortAsc = true; }
+      renderTable();
+    });
+    th.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const pop = el('columnsPanel');
+      renderColumnsPanel();
+      pop.classList.remove('hidden');
+      pop.style.left = `${Math.min(e.clientX, window.innerWidth - 256)}px`;
+      pop.style.top = `${Math.min(e.clientY, window.innerHeight - 360)}px`;
+    });
+    th.addEventListener('dragstart', (e) => {
+      dragColId = th.dataset.colId;
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    th.addEventListener('dragover', (e) => {
+      if (!dragColId || dragColId === th.dataset.colId) return;
+      e.preventDefault();
+      th.classList.add('col-drag-over');
+    });
+    th.addEventListener('dragleave', () => th.classList.remove('col-drag-over'));
+    th.addEventListener('drop', (e) => {
+      e.preventDefault();
+      th.classList.remove('col-drag-over');
+      const targetId = th.dataset.colId;
+      if (!dragColId || !targetId || dragColId === targetId) return;
+      const o = getColumnOrder();
+      const from = o.indexOf(dragColId);
+      const to = o.indexOf(targetId);
+      if (from < 0 || to < 0) return;
+      o.splice(from, 1);
+      o.splice(to, 0, dragColId);
+      dragColId = null;
+      saveColumnPrefs(o, Array.from(getHiddenColumnSet()));
+    });
+    th.addEventListener('dragend', () => {
+      dragColId = null;
+      tr.querySelectorAll('th').forEach((x) => x.classList.remove('col-drag-over'));
+    });
+  });
+}
+
 function renderTable() {
   const rows = filteredHosts();
   const tbody = el('hostTableBody');
   const empty = el('emptyState');
 
-  document.querySelectorAll('#view-monitor .data-grid thead th.sortable').forEach((th) => {
-    th.classList.remove('sort-asc', 'sort-desc');
-    if (th.dataset.sort === state.sortKey) th.classList.add(state.sortAsc ? 'sort-asc' : 'sort-desc');
-  });
+  // Auto-show Reliability column ONLY once Watch has gathered enough sweeps (unless user hid it).
+  const showRel = Array.from(state.hosts.values()).some((h) => !!h.reliabilityLabel);
+  const cols = getVisibleColumns(showRel);
+  renderTableHeader(cols);
 
   if (state.hosts.size === 0) {
     tbody.innerHTML = '';
     empty.classList.remove('hidden');
     empty.innerHTML = state.scanning
       ? 'Probing network targets — alive hosts will appear here as they respond…'
-      : 'No hosts loaded. Select an adapter or target range and click <strong>Scan</strong> or <strong>Watch</strong>.';
+      : 'No hosts loaded. Select an adapter or target range and click <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button> or <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button>.';
     updateSummary();
     return;
   }
   empty.classList.add('hidden');
-
-  // Auto-show Reliability column ONLY once Watch has gathered enough sweeps for meaningful stats.
-  const showRel = Array.from(state.hosts.values()).some((h) => !!h.reliabilityLabel);
-  const thRel = el('thReliability');
-  if (thRel) thRel.classList.toggle('hidden', !showRel);
 
   tbody.innerHTML = rows.map((h) => {
     const sel = state.selectedIP === h.ip ? 'selected' : '';
@@ -1165,23 +1378,22 @@ function renderTable() {
       }
     }
     const viaOrChange = h.lastChange ? `<span class="${mState === 'offline' ? 'c-err' : 'c-warn'}">${esc(h.lastChange)}</span>` : esc((h.discoveryModes || []).join('+'));
-
     const webUrl = webUrlForHost(h);
-    return `
-      <tr data-ip="${esc(h.ip)}" class="${sel} ${rowCls}">
-        <td>${stateBadge(h)}</td>
-        <td class="color-cell"><button class="color-swatch-btn ${swCls}" data-color-ip="${esc(h.ip)}" title="Color: ${COLOR_LABELS[h.color || '']} (click to change)"></button></td>
-        <td class="mono ip-cell" data-open-ip="${esc(h.ip)}" title="Double-click to open ${esc(webUrl)} in default browser">${esc(h.ip)}${ipTags.join('')}</td>
-        <td class="name-cell" data-edit-ip="${esc(h.ip)}" title="${rawName ? `${esc(rawName)} — ` : ''}Double-click to edit alias, group, color, type &amp; notes">${nameCell}</td>
-        <td class="mono">${esc(h.mac || '—')}${macTags.join('')}</td>
-        <td title="${esc(h.vendor)}">${esc(h.vendor || '—')}</td>
-        <td><button class="type-cell-btn" data-type-ip="${esc(h.ip)}" title="${h.typeOverride ? 'Manual override — click to edit type or revert to Auto-detect' : 'Click to manually assign device type'}">${esc(h.deviceType || 'unknown')}${h.typeOverride ? '<span class="type-manual-mark">*</span>' : ''}</button></td>
-        <td class="col-num ${rttCls(h.rttMs)}">${rtt}</td>
-        ${relCell}
-        <td class="mono" title="${esc(ports)}">${esc(ports)}</td>
-        <td class="mono tag-muted">${viaOrChange}</td>
-      </tr>
-    `;
+
+    const cellMap = {
+      state: `<td>${stateBadge(h)}</td>`,
+      color: `<td class="color-cell"><button class="color-swatch-btn ${swCls}" data-color-ip="${esc(h.ip)}" title="Color: ${COLOR_LABELS[h.color || '']} (click to change)"></button></td>`,
+      ip: `<td class="mono ip-cell" data-open-ip="${esc(h.ip)}" title="Double-click to open ${esc(webUrl)} in default browser">${esc(h.ip)}${ipTags.join('')}</td>`,
+      name: `<td class="name-cell" data-edit-ip="${esc(h.ip)}" title="${rawName ? `${esc(rawName)} — ` : ''}Double-click to edit alias, group, color, type &amp; notes">${nameCell}</td>`,
+      mac: `<td class="mono">${esc(h.mac || '—')}${macTags.join('')}</td>`,
+      vendor: `<td title="${esc(h.vendor)}">${esc(h.vendor || '—')}</td>`,
+      type: `<td><button class="type-cell-btn" data-type-ip="${esc(h.ip)}" title="${h.typeOverride ? 'Manual override — click to edit type or revert to Auto-detect' : 'Click to manually assign device type'}">${esc(h.deviceType || 'unknown')}${h.typeOverride ? '<span class="type-manual-mark">*</span>' : ''}</button></td>`,
+      rtt: `<td class="col-num ${rttCls(h.rttMs)}">${rtt}</td>`,
+      rel: relCell,
+      ports: `<td class="mono" title="${esc(ports)}">${esc(ports)}</td>`,
+      via: `<td class="mono tag-muted">${viaOrChange}</td>`
+    };
+    return `<tr data-ip="${esc(h.ip)}" class="${sel} ${rowCls}">${cols.map((c) => cellMap[c.id] || '').join('')}</tr>`;
   }).join('');
 
   tbody.querySelectorAll('[data-color-ip]').forEach((btn) => {
@@ -1503,8 +1715,43 @@ async function saveOptions(closeAfter = false) {
 }
 
 // Host Diagnostic Window
+function applyDiagBounds() {
+  const win = el('diagWindow');
+  const b = state.settings?.diagWindow;
+  if (!win || !b || b.width < 320 || b.height < 240) return;
+  const w = Math.min(b.width, Math.max(440, window.innerWidth - 16));
+  const h = Math.min(b.height, Math.max(320, window.innerHeight - 16));
+  const x = Math.max(4, Math.min(window.innerWidth - w - 4, b.x));
+  const y = Math.max(4, Math.min(window.innerHeight - 60, b.y));
+  win.style.transform = 'none';
+  win.style.left = `${Math.round(x)}px`;
+  win.style.top = `${Math.round(y)}px`;
+  win.style.width = `${Math.round(w)}px`;
+  win.style.height = `${Math.round(h)}px`;
+}
+
+let diagSaveTimer = null;
+function scheduleSaveDiagBounds() {
+  clearTimeout(diagSaveTimer);
+  diagSaveTimer = setTimeout(async () => {
+    const win = el('diagWindow');
+    if (!win || win.classList.contains('hidden')) return;
+    const r = win.getBoundingClientRect();
+    if (r.width < 320 || r.height < 240) return;
+    state.settings.diagWindow = {
+      x: Math.round(r.left),
+      y: Math.round(r.top),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+      maximized: false
+    };
+    try { await getApp()?.SaveSettings(state.settings); } catch {}
+  }, 250);
+}
+
 function openDiagWindow(targetIP = '', autoStart = false, tcpPort = '') {
   el('diagWindow').classList.remove('hidden');
+  applyDiagBounds();
   if (targetIP) el('diagTarget').value = targetIP;
   if (tcpPort !== '') el('diagPort').value = tcpPort;
   if (!el('diagTarget').value.trim()) {
@@ -1619,7 +1866,17 @@ function makeDraggable(win, handle) {
     win.style.left = `${Math.max(0, Math.min(window.innerWidth - 120, ox + (e.clientX - sx)))}px`;
     win.style.top = `${Math.max(0, Math.min(window.innerHeight - 60, oy + (e.clientY - sy)))}px`;
   });
-  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mouseup', () => {
+    if (dragging) {
+      dragging = false;
+      if (win.id === 'diagWindow') scheduleSaveDiagBounds();
+    }
+  });
+  if (win.id === 'diagWindow' && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      if (!win.classList.contains('hidden')) scheduleSaveDiagBounds();
+    }).observe(win);
+  }
 }
 
 function bindEvents() {
@@ -1639,6 +1896,8 @@ function bindEvents() {
       closeHelpPopover();
       closeHostNoteModal();
       closeHostRuleModal();
+      el('closeConfirmModal')?.classList.add('hidden');
+      el('columnsPanel')?.classList.add('hidden');
     }
   });
 
@@ -1860,6 +2119,7 @@ function bindEvents() {
     el('colorPicker').classList.add('hidden');
     el('typePicker').classList.add('hidden');
     el('filtersPanel').classList.add('hidden');
+    el('columnsPanel')?.classList.add('hidden');
     closeHelpPopover();
   });
   el('exportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportCSV(); if (p) toast(`Saved CSV: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
@@ -2221,6 +2481,17 @@ async function runConflictCheck(targetIP) {
   });
 
   // Event Actions controls
+  el('setAutoStart')?.addEventListener('change', async () => {
+    try {
+      const on = !!el('setAutoStart').checked;
+      await getApp()?.SetAutoStart(on);
+      toast(on ? 'Start with Windows enabled (--tray)' : 'Start with Windows disabled', 2400);
+    } catch (e) {
+      el('setAutoStart').checked = !el('setAutoStart').checked;
+      toast(`Autostart error: ${e}`, 3500);
+    }
+  });
+  el('monGuardPill')?.addEventListener('click', () => openOptionsWindow('actions'));
   el('monActionsPill')?.addEventListener('click', () => openOptionsWindow('actions'));
   const runActionTest = async (kind, label) => {
     try {
@@ -2243,6 +2514,40 @@ async function runConflictCheck(targetIP) {
   el('nmCancelBtn')?.addEventListener('click', closeHostNoteModal);
   el('nmSaveBtn')?.addEventListener('click', saveHostNoteModal);
   el('nmRuleBtn')?.addEventListener('click', () => { const ip = noteModalIP; closeHostNoteModal(); if (ip) openHostRuleModal(ip); });
+
+  // Column chooser & reorder controls
+  el('columnsBtn')?.addEventListener('click', (e) => { e.stopPropagation(); openColumnsPanel(el('columnsBtn')); });
+  el('columnsPanel')?.addEventListener('click', (e) => e.stopPropagation());
+  el('colCloseBtn')?.addEventListener('click', () => el('columnsPanel')?.classList.add('hidden'));
+  el('colResetBtn')?.addEventListener('click', () => saveColumnPrefs([], []));
+
+  // Close-to-tray confirmation modal
+  const closeCC = () => el('closeConfirmModal')?.classList.add('hidden');
+  el('ccCloseBtn')?.addEventListener('click', closeCC);
+  el('ccCancelBtn')?.addEventListener('click', closeCC);
+  el('closeConfirmModal')?.addEventListener('click', (e) => { if (e.target.id === 'closeConfirmModal') closeCC(); });
+  el('ccTrayBtn')?.addEventListener('click', async () => {
+    const remember = !!el('ccRememberChk')?.checked;
+    closeCC();
+    if (remember) {
+      state.settings.closeAction = 'tray';
+      state.settings.minimizeToTray = true;
+      if (el('setCloseAction')) el('setCloseAction').value = 'tray';
+      await getApp()?.SaveSettings(state.settings);
+    }
+    await getApp()?.HideToTray();
+  });
+  el('ccExitBtn')?.addEventListener('click', async () => {
+    const remember = !!el('ccRememberChk')?.checked;
+    closeCC();
+    if (remember) {
+      state.settings.closeAction = 'exit';
+      state.settings.minimizeToTray = false;
+      if (el('setCloseAction')) el('setCloseAction').value = 'exit';
+      await getApp()?.SaveSettings(state.settings);
+    }
+    await getApp()?.QuitApp();
+  });
 
   // Per-Host Event Action Rule modal
   el('hrCloseBtn')?.addEventListener('click', closeHostRuleModal);
@@ -2367,6 +2672,19 @@ async function runConflictCheck(targetIP) {
     rt.EventsOn('monitor:status', renderMonitorBar);
     rt.EventsOn('action:log', () => {
       if (!el('optionsWindow').classList.contains('hidden') && el('pcat-actions').classList.contains('active')) refreshActionLog();
+    });
+    rt.EventsOn('ui:navigate', (tab) => { if (tab) switchTab(tab); });
+    rt.EventsOn('ui:open-diag', () => { el('openDiagBtn')?.click(); });
+    rt.EventsOn('ui:open-options', (cat) => { openOptionsWindow(cat || 'general'); });
+    rt.EventsOn('ui:run-scan', () => { if (!state.scanning) el('scanBtn')?.click(); });
+    rt.EventsOn('ui:toggle-watch', () => { el('watchBtn')?.click(); });
+    rt.EventsOn('ui:confirm-close', () => { el('closeConfirmModal')?.classList.remove('hidden'); });
+    rt.EventsOn('autostart:updated', (on) => { if (el('setAutoStart')) el('setAutoStart').checked = !!on; });
+    rt.EventsOn('settings:updated', (s) => {
+      if (!s) return;
+      state.settings = s;
+      applyMonitorConfigToUI(s.monitor);
+      if (el('setCloseAction')) el('setCloseAction').value = s.closeAction || (s.minimizeToTray ? 'tray' : '');
     });
     rt.EventsOn('netfp:active', (det) => { state.activeFP = det; updateStatusFP(det); });
     rt.EventsOn('monitor:event', (ev) => {

@@ -86,6 +86,10 @@ export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
 
+export function GetAutoStart() {
+  return window['go']['main']['App']['GetAutoStart']();
+}
+
 export function GetDataPath() {
   return window['go']['main']['App']['GetDataPath']();
 }
@@ -132,6 +136,10 @@ export function GetVersion() {
 
 export function GetWiFiRoamingLog() {
   return window['go']['main']['App']['GetWiFiRoamingLog']();
+}
+
+export function HideToTray() {
+  return window['go']['main']['App']['HideToTray']();
 }
 
 export function ImportBackup() {
@@ -182,6 +190,10 @@ export function PingHost(arg1, arg2, arg3) {
   return window['go']['main']['App']['PingHost'](arg1, arg2, arg3);
 }
 
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}
+
 export function RenameFingerprint(arg1, arg2, arg3) {
   return window['go']['main']['App']['RenameFingerprint'](arg1, arg2, arg3);
 }
@@ -220,6 +232,10 @@ export function SaveSettings(arg1) {
 
 export function ScanWiFi(arg1) {
   return window['go']['main']['App']['ScanWiFi'](arg1);
+}
+
+export function SetAutoStart(arg1) {
+  return window['go']['main']['App']['SetAutoStart'](arg1);
 }
 
 export function SetFingerprintAutoMatch(arg1) {

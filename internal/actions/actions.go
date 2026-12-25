@@ -34,11 +34,38 @@ type LogEntry struct {
 
 // Dispatcher evaluates Watch ChangeEvents and fires configured automated actions asynchronously.
 type Dispatcher struct {
-	mu     sync.Mutex
-	log    []LogEntry
-	client *http.Client
-	theme  string
-	onLog  func(LogEntry)
+	mu          sync.Mutex
+	log         []LogEntry
+	client      *http.Client
+	theme       string
+	snoozeUntil time.Time
+	onLog       func(LogEntry)
+}
+
+// SetSnooze pauses all automated event actions for d (0 clears snooze).
+func (d *Dispatcher) SetSnooze(dura time.Duration) {
+	d.mu.Lock()
+	if dura <= 0 {
+		d.snoozeUntil = time.Time{}
+	} else {
+		d.snoozeUntil = time.Now().Add(dura)
+	}
+	d.mu.Unlock()
+}
+
+// SnoozeRemaining returns remaining snooze duration (0 if not snoozed).
+func (d *Dispatcher) SnoozeRemaining() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.snoozeUntil.IsZero() {
+		return 0
+	}
+	rem := time.Until(d.snoozeUntil)
+	if rem <= 0 {
+		d.snoozeUntil = time.Time{}
+		return 0
+	}
+	return rem
 }
 
 // NewDispatcher creates a ready-to-use Dispatcher with safe HTTP timeouts.
@@ -140,7 +167,7 @@ func FindHostRule(cfg models.ActionConfig, ev models.ChangeEvent) *models.HostAc
 // to global event filters and ignore rules. Per-host "custom" rules take precedence over
 // global ignore toggles (so you can mute all mobile devices except one VIP phone).
 func ResolveForEvent(cfg models.ActionConfig, ev models.ChangeEvent) (models.ActionConfig, bool) {
-	if ev.Type == "" || ev.Type == "BASELINE" {
+	if cfg.ActionsMuted || ev.Type == "" || ev.Type == "BASELINE" {
 		return cfg, false
 	}
 	if rule := FindHostRule(cfg, ev); rule != nil {
@@ -305,6 +332,9 @@ func ipv4ToUint32(ip net.IP) uint32 {
 
 // Dispatch evaluates cfg against ev (applying per-host rules for known hosts) and fires enabled actions.
 func (d *Dispatcher) Dispatch(cfg models.ActionConfig, ev models.ChangeEvent) {
+	if d.SnoozeRemaining() > 0 {
+		return
+	}
 	eff, ok := ResolveForEvent(cfg, ev)
 	if !ok {
 		return

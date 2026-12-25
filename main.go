@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
+	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -14,6 +16,13 @@ import (
 var assets embed.FS
 
 func main() {
+	startHidden := false
+	for _, arg := range os.Args[1:] {
+		if strings.EqualFold(arg, "--tray") || strings.EqualFold(arg, "-tray") || strings.EqualFold(arg, "--minimized") {
+			startHidden = true
+		}
+	}
+
 	app := NewApp()
 
 	err := wails.Run(&options.App{
@@ -22,13 +31,15 @@ func main() {
 		Height:           840,
 		MinWidth:         620,
 		MinHeight:        480,
+		StartHidden:      startHidden,
 		DisableResize:    false,
 		BackgroundColour: &options.RGBA{R: 30, G: 30, B: 30, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		OnStartup:  app.startup,
-		OnShutdown: app.shutdown,
+		OnStartup:     app.startup,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
 		Bind: []interface{}{
 			app,
 		},

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/probewire/probewire/internal/actions"
+	"github.com/probewire/probewire/internal/autostart"
+	"github.com/probewire/probewire/internal/bgwatch"
 	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
@@ -300,6 +302,108 @@ func main() {
 		}
 		fmt.Printf("Stats: sent=%d received=%d loss=%.0f%% min=%.1fms avg=%.1fms max=%.1fms\n",
 			res.Sent, res.Received, res.LossPct, res.MinMs, res.AvgMs, res.MaxMs)
+
+	case "autostart":
+		sub := "status"
+		if len(os.Args) >= 3 {
+			sub = strings.ToLower(os.Args[2])
+		}
+		switch sub {
+		case "on", "enable", "true":
+			if err := autostart.Set(true); err != nil {
+				fatal(err)
+			}
+			fmt.Println("Start with Windows (--tray): ENABLED")
+		case "off", "disable", "false":
+			if err := autostart.Set(false); err != nil {
+				fatal(err)
+			}
+			fmt.Println("Start with Windows (--tray): DISABLED")
+		default:
+			if autostart.IsEnabled() {
+				fmt.Println("Start with Windows (--tray): ENABLED")
+			} else {
+				fmt.Println("Start with Windows (--tray): DISABLED")
+			}
+		}
+
+	case "guard":
+		fs := flag.NewFlagSet("guard", flag.ExitOnError)
+		passive := fs.Bool("passive", true, "Listen passively for mDNS/SSDP announcements (0 scan traffic)")
+		hb := fs.Bool("heartbeat", true, "Run fast ARP+ICMP heartbeat on --hosts targets")
+		hbSec := fs.Int("hb-sec", 10, "Seconds between heartbeats (5-120)")
+		netWatch := fs.Bool("net-watch", true, "Watch OS network/interface changes")
+		hostsSpec := fs.String("hosts", "", "Comma-separated known host IPs for heartbeat (default: gateway)")
+		popup := fs.Bool("popup", false, "Show themed corner popup window on matching events")
+		popupCorner := fs.String("popup-corner", "bottom-right", "Popup corner: bottom-right | bottom-left | top-right | top-left")
+		popupSec := fs.Int("popup-sec", 6, "Popup auto-dismiss seconds")
+		sound := fs.Bool("sound", false, "Play system alert chime on matching events")
+		webhookURL := fs.String("webhook", "", "POST matching events to webhook URL")
+		webhookFormat := fs.String("webhook-format", "generic", "Webhook format: generic | slack | discord | ntfy")
+		webhookToken := fs.String("webhook-token", "", "Optional webhook bearer/token secret")
+		scriptCmd := fs.String("script", "", "Run shell command template on matching events")
+		onEvents := fs.String("on-events", "NEW_HOST,HOST_OFFLINE,HOST_ONLINE,MAC_CHANGED,DUP_MAC,NET_CHANGED", "Comma-separated event types that trigger actions")
+		ignorePrivate := fs.Bool("ignore-private", false, "Ignore randomized/private MACs")
+		ignoreTypes := fs.String("ignore-types", "", "Comma-separated device types to ignore")
+		ignoreHosts := fs.String("ignore-hosts", "", "Comma-separated ignore rules")
+		_ = fs.Parse(os.Args[2:])
+
+		var targets []bgwatch.Target
+		for _, ip := range splitTrim(*hostsSpec, false) {
+			targets = append(targets, bgwatch.Target{IP: ip})
+		}
+		if len(targets) == 0 && *hb {
+			if ads, err := eng.ListAdapters(); err == nil {
+				for _, a := range ads {
+					if a.Gateway != "" {
+						targets = append(targets, bgwatch.Target{IP: a.Gateway, Name: "Gateway", DeviceType: "router"})
+						break
+					}
+				}
+			}
+		}
+
+		evList := []string{}
+		for _, ev := range splitTrim(*onEvents, false) {
+			evList = append(evList, strings.ToUpper(ev))
+		}
+		actCfg := models.ActionConfig{
+			PopupEnabled:        *popup,
+			PopupCorner:         *popupCorner,
+			PopupDurationSec:    *popupSec,
+			SoundEnabled:        *sound,
+			WebhookEnabled:      *webhookURL != "",
+			WebhookURL:          *webhookURL,
+			WebhookFormat:       *webhookFormat,
+			WebhookToken:        *webhookToken,
+			ScriptEnabled:       *scriptCmd != "",
+			ScriptCommand:       *scriptCmd,
+			Events:              evList,
+			IgnoreRandomizedMAC: *ignorePrivate,
+			IgnoreTypes:         splitTrim(*ignoreTypes, true),
+			IgnoreHosts:         splitTrim(*ignoreHosts, false),
+		}
+		disp := actions.NewDispatcher()
+		g := bgwatch.NewGuard(bgwatch.Callbacks{
+			GetTargets: func() []bgwatch.Target { return targets },
+			OnEvent: func(ev models.ChangeEvent) {
+				fmt.Printf("[%s] [%-5s] %-12s %-15s %s\n",
+					ev.Timestamp.Format("15:04:05"), strings.ToUpper(ev.Severity), ev.Type, emptyDash(ev.IP), ev.Details)
+				disp.Dispatch(actCfg, ev)
+			},
+		})
+		fmt.Printf("ProbeWire Background Guard started (passive=%v heartbeat=%v/%ds (%d host) net-watch=%v). Ctrl+C to stop.\n",
+			*passive, *hb, *hbSec, len(targets), *netWatch)
+		g.Apply(models.BackgroundConfig{
+			PassiveEnabled:   *passive,
+			HeartbeatEnabled: *hb,
+			HeartbeatSec:     *hbSec,
+			NetChangeEnabled: *netWatch,
+		})
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		<-ctx.Done()
+		g.Stop()
 
 	case "action-test":
 		fs := flag.NewFlagSet("action-test", flag.ExitOnError)
@@ -705,6 +809,9 @@ Usage:
                       [--script cmd] [--on-events "NEW_HOST,HOST_OFFLINE,MAC_CHANGED,DUP_MAC"]
                       [--ignore-private] [--ignore-types "mobile,media"] [--ignore-hosts "AA:BB:...,192.168.1.100-120"]
                       [--host-rule "MAC=mute;MAC2=HOST_OFFLINE,MAC_CHANGED:popup,sound"]
+  probewire-cli autostart [status|on|off]
+  probewire-cli guard [--passive=true] [--heartbeat=true] [--hb-sec 10] [--hosts "192.168.1.1,192.168.1.57"] [--net-watch=true]
+                      [--popup] [--sound] [--webhook URL] [--script cmd] [--ignore-private]
   probewire-cli action-test [--popup] [--popup-corner ...] [--popup-sec 6] [--popup-theme dark|light]
                             [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--script cmd]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
