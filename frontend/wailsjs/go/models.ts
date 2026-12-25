@@ -1,3 +1,49 @@
+export namespace actions {
+	
+	export class LogEntry {
+	    // Go type: time
+	    timestamp: any;
+	    kind: string;
+	    event: string;
+	    target: string;
+	    ok: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timestamp = this.convertValues(source["timestamp"], null);
+	        this.kind = source["kind"];
+	        this.event = source["event"];
+	        this.target = source["target"];
+	        this.ok = source["ok"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace conflict {
 	
 	export class ObservedMAC {
@@ -127,6 +173,92 @@ export namespace diag {
 
 export namespace models {
 	
+	export class HostActionRule {
+	    key: string;
+	    label?: string;
+	    mode: string;
+	    events?: string[];
+	    overrideChannels?: boolean;
+	    popupEnabled?: boolean;
+	    soundEnabled?: boolean;
+	    webhookEnabled?: boolean;
+	    scriptEnabled?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostActionRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.label = source["label"];
+	        this.mode = source["mode"];
+	        this.events = source["events"];
+	        this.overrideChannels = source["overrideChannels"];
+	        this.popupEnabled = source["popupEnabled"];
+	        this.soundEnabled = source["soundEnabled"];
+	        this.webhookEnabled = source["webhookEnabled"];
+	        this.scriptEnabled = source["scriptEnabled"];
+	    }
+	}
+	export class ActionConfig {
+	    soundEnabled: boolean;
+	    popupEnabled: boolean;
+	    popupCorner: string;
+	    popupDurationSec: number;
+	    webhookEnabled: boolean;
+	    webhookUrl: string;
+	    webhookFormat: string;
+	    webhookToken: string;
+	    scriptEnabled: boolean;
+	    scriptCommand: string;
+	    events: string[];
+	    ignoreRandomizedMac: boolean;
+	    ignoreTypes: string[];
+	    ignoreHosts: string[];
+	    hostRules?: HostActionRule[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ActionConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.soundEnabled = source["soundEnabled"];
+	        this.popupEnabled = source["popupEnabled"];
+	        this.popupCorner = source["popupCorner"];
+	        this.popupDurationSec = source["popupDurationSec"];
+	        this.webhookEnabled = source["webhookEnabled"];
+	        this.webhookUrl = source["webhookUrl"];
+	        this.webhookFormat = source["webhookFormat"];
+	        this.webhookToken = source["webhookToken"];
+	        this.scriptEnabled = source["scriptEnabled"];
+	        this.scriptCommand = source["scriptCommand"];
+	        this.events = source["events"];
+	        this.ignoreRandomizedMac = source["ignoreRandomizedMac"];
+	        this.ignoreTypes = source["ignoreTypes"];
+	        this.ignoreHosts = source["ignoreHosts"];
+	        this.hostRules = this.convertValues(source["hostRules"], HostActionRule);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class AdapterInfo {
 	    name: string;
 	    description: string;
@@ -170,6 +302,7 @@ export namespace models {
 	    notifySound: boolean;
 	    keepOfflineRows: boolean;
 	    minReliableRuns: number;
+	    actions: ActionConfig;
 	
 	    static createFrom(source: any = {}) {
 	        return new MonitorConfig(source);
@@ -187,7 +320,26 @@ export namespace models {
 	        this.notifySound = source["notifySound"];
 	        this.keepOfflineRows = source["keepOfflineRows"];
 	        this.minReliableRuns = source["minReliableRuns"];
+	        this.actions = this.convertValues(source["actions"], ActionConfig);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class AppSettings {
 	    theme: string;
@@ -259,6 +411,9 @@ export namespace models {
 	    mac: string;
 	    name: string;
 	    vendor: string;
+	    deviceType?: string;
+	    group?: string;
+	    randomizedMac?: boolean;
 	    details: string;
 	    oldValue?: string;
 	    newValue?: string;
@@ -280,6 +435,9 @@ export namespace models {
 	        this.mac = source["mac"];
 	        this.name = source["name"];
 	        this.vendor = source["vendor"];
+	        this.deviceType = source["deviceType"];
+	        this.group = source["group"];
+	        this.randomizedMac = source["randomizedMac"];
 	        this.details = source["details"];
 	        this.oldValue = source["oldValue"];
 	        this.newValue = source["newValue"];
@@ -448,6 +606,7 @@ export namespace models {
 		    return a;
 		}
 	}
+	
 	export class HostAnnotation {
 	    key: string;
 	    alias: string;

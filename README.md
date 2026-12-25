@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.5.0-0e639c" alt="Version 0.5.0" />
+  <img src="https://img.shields.io/badge/version-0.6.0-0e639c" alt="Version 0.6.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -31,7 +31,12 @@
 
 ---
 
-## Key Features (v0.5.0)
+## Key Features (v0.6.0)
+
+- **Automated Event Actions** (**Options → Event Actions**, CLI `watch` & `action-test`):
+  - **Desktop Corner Popup (Tray-Ready)**: native topmost, non-focus-stealing Win32 popup styled with ProbeWire's **Dark / Light** theme at any selectable screen corner (`Bottom-Right`, `Bottom-Left`, `Top-Right`, `Top-Left`), auto-dismiss & click-to-dismiss, vertical stacking — works even when minimized/in tray
+  - **Ignore Rules & Per-Host Rules (Known Hosts)**: silence randomized/private MACs, noisy device types (`mobile`, `media`, `iot`), or MAC/IP/range/CIDR/`name:`/`vendor:`/`group:` rules; plus simple **Inherit / Mute / Custom** per-host overrides (`MUTE` / `RULE` row badges) that override global ignores
+  - Native Windows **Sound Alert** chimes (`MessageBeep`), **HTTP Webhooks** (*Generic JSON*, *Discord*, *Slack*, *ntfy.sh* + optional auth token), and **silent Custom Scripts** (`CREATE_NO_WINDOW`) triggered on Watch Mode events (`NEW_HOST`, `HOST_OFFLINE`, `MAC_CHANGED`, `DUP_MAC`, etc.) with live Test buttons and delivery log.
 
 - **Native Windows WLAN Analyzer (`wlanapi.dll`)**:
   - Zero-driver Wi-Fi survey: SSID (including hidden), BSSID + vendor (59k OUI DB), RSSI dBm & %, **2.4 / 5 / 6 GHz**, channel & width (`20–320 MHz`), **Wi-Fi 4 / 5 / 6 / 6E / 7**, WPA2/WPA3/Enterprise, BSS Load utilization %
@@ -149,9 +154,11 @@ For the full walkthrough, see [**docs/USER_GUIDE.md**](docs/USER_GUIDE.md).
 .\probewire-cli.exe scan --profile deep --port-preset iot --type camera
 .\probewire-cli.exe scan --profile standard --format json --out scan.json
 
-# Continuous watch mode (prints change events live)
-.\probewire-cli.exe watch --profile standard --interval 30 --grace 2
-.\probewire-cli.exe watch --profile standard --interval 15 --grace 2 --cycles 5
+# Continuous watch mode (prints change events live & optional automated actions)
+.\dist\probewire-cli.exe watch --profile standard --interval 30 --grace 2
+.\dist\probewire-cli.exe watch --profile standard --interval 30 --popup --sound --ignore-private --ignore-types "mobile,media" --host-rule "6C:3B:6B:E1:08:18=HOST_OFFLINE,MAC_CHANGED:popup,sound"
+.\dist\probewire-cli.exe watch --profile standard --interval 30 --webhook "https://ntfy.sh/my-lan" --webhook-format ntfy
+.\dist\probewire-cli.exe action-test --popup --sound --webhook "https://ntfy.sh/my-lan" --webhook-format ntfy
 
 # Targeted host diagnostic (works on offline/non-existing IPs)
 .\probewire-cli.exe diag 192.168.1.1 --count 10 --interval 500 --arp=true --port 80
@@ -204,7 +211,8 @@ ProbeWire/
 - **v0.3.0** — Continuous Watch mode, hysteresis, Events log, leveled menu, responsive layout, Host Diagnostic window
 - **v0.4.0** — Color grouping, manual inline Type editor, Network Profiles, opt-in cross-run persistence, Options window (`Ctrl+,`), IP conflict detector, portable Network Fingerprints, Watch Reliability, new `PW` branding
 - **v0.5.0** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparkline, congestion & overlap chart, best-channel advisor, roaming log, CSV export, CLI `wifi` subcommands)
-- **Next (v0.6.0)** — Automated event actions (sound/toast/webhook/script on new or lost devices) & SNMP/mDNS deep inventory
+- **v0.6.0** — **Automated Event Actions** (Sound / Webhook / silent Script on Watch events + `action-test`), Quick Edit Device dialog, reliable double-click IP/Name actions
+- **Next (v0.7.0)** — SNMP / deeper device inventory & RouterOS / AP wireless client integration
 
 ---
 

@@ -183,7 +183,21 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 
 	seenKeys := make(map[string]struct{}, len(summary.Hosts))
 	var emitted []models.ChangeEvent
+	var curHost models.Host
 	record := func(ev models.ChangeEvent) {
+		if ev.DeviceType == "" {
+			if curHost.IP != "" && curHost.IP == ev.IP {
+				ev.DeviceType = curHost.DeviceType
+				ev.Group = curHost.Group
+				ev.RandomizedMAC = curHost.RandomizedMAC
+			} else if ev.Key != "" {
+				if h, ok := t.hosts[ev.Key]; ok {
+					ev.DeviceType = h.DeviceType
+					ev.Group = h.Group
+					ev.RandomizedMAC = h.RandomizedMAC
+				}
+			}
+		}
 		ev = t.appendEventLocked(ev)
 		emitted = append(emitted, ev)
 	}
@@ -230,6 +244,7 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 	}
 
 	for _, incoming := range summary.Hosts {
+		curHost = incoming
 		if dupMACs[strings.ToUpper(incoming.MAC)] {
 			incoming.DuplicateMAC = true
 		}
@@ -394,6 +409,7 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 		t.hosts[key] = incoming
 	}
 
+	curHost = models.Host{}
 	// Handle hosts NOT seen on this sweep (hysteresis prevents Wi-Fi flapping!).
 	if !firstBaseline {
 		for key, h := range t.hosts {

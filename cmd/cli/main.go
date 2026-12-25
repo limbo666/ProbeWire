@@ -12,6 +12,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/probewire/probewire/internal/actions"
 	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
@@ -300,6 +301,66 @@ func main() {
 		fmt.Printf("Stats: sent=%d received=%d loss=%.0f%% min=%.1fms avg=%.1fms max=%.1fms\n",
 			res.Sent, res.Received, res.LossPct, res.MinMs, res.AvgMs, res.MaxMs)
 
+	case "action-test":
+		fs := flag.NewFlagSet("action-test", flag.ExitOnError)
+		doPopup := fs.Bool("popup", false, "Test native themed corner popup window")
+		popupCorner := fs.String("popup-corner", "bottom-right", "Popup corner: bottom-right | bottom-left | top-right | top-left")
+		popupSec := fs.Int("popup-sec", 6, "Popup auto-dismiss seconds")
+		popupTheme := fs.String("popup-theme", "dark", "Popup theme: dark | light")
+		doSound := fs.Bool("sound", false, "Test native system alert chime")
+		webhookURL := fs.String("webhook", "", "Test HTTP webhook URL")
+		webhookFormat := fs.String("webhook-format", "generic", "Webhook format: generic | slack | discord | ntfy")
+		webhookToken := fs.String("webhook-token", "", "Optional Bearer / X-ProbeWire-Token secret")
+		scriptCmd := fs.String("script", "", "Test shell command template ({ip}, {mac}, {name}, {event}, {details})")
+		_ = fs.Parse(os.Args[2:])
+
+		if !*doPopup && !*doSound && *webhookURL == "" && *scriptCmd == "" {
+			fatal(fmt.Errorf("specify at least one of --popup, --sound, --webhook <URL>, or --script <cmd>"))
+		}
+		disp := actions.NewDispatcher()
+		disp.SetTheme(*popupTheme)
+		cfg := models.ActionConfig{
+			PopupEnabled:     *doPopup,
+			PopupCorner:      *popupCorner,
+			PopupDurationSec: *popupSec,
+			SoundEnabled:     *doSound,
+			WebhookEnabled:   *webhookURL != "",
+			WebhookURL:       *webhookURL,
+			WebhookFormat:    *webhookFormat,
+			WebhookToken:     *webhookToken,
+			ScriptEnabled:    *scriptCmd != "",
+			ScriptCommand:    *scriptCmd,
+		}
+		if *doPopup {
+			msg, err := disp.Test(context.Background(), "popup", cfg)
+			if err != nil {
+				fatal(err)
+			}
+			fmt.Printf("Popup OK: %s\n", msg)
+			time.Sleep(time.Duration(*popupSec+1) * time.Second)
+		}
+		if *doSound {
+			msg, err := disp.Test(context.Background(), "sound", cfg)
+			if err != nil {
+				fatal(err)
+			}
+			fmt.Printf("Sound OK: %s\n", msg)
+		}
+		if *webhookURL != "" {
+			msg, err := disp.Test(context.Background(), "webhook", cfg)
+			if err != nil {
+				fatal(err)
+			}
+			fmt.Printf("Webhook OK: %s\n", msg)
+		}
+		if *scriptCmd != "" {
+			msg, err := disp.Test(context.Background(), "script", cfg)
+			if err != nil {
+				fatal(err)
+			}
+			fmt.Printf("Script OK: %s\n", msg)
+		}
+
 	case "watch":
 		fs := flag.NewFlagSet("watch", flag.ExitOnError)
 		profile := fs.String("profile", "standard", "Scan profile: quick | standard | deep")
@@ -307,14 +368,63 @@ func main() {
 		interval := fs.Int("interval", 30, "Seconds between sweep completions")
 		grace := fs.Int("grace", 2, "Missed sweeps before declaring OFFLINE")
 		cycles := fs.Int("cycles", 0, "Stop after N cycles (0 = run continuously)")
+		popup := fs.Bool("popup", false, "Show themed corner popup window on matching events")
+		popupCorner := fs.String("popup-corner", "bottom-right", "Popup corner: bottom-right | bottom-left | top-right | top-left")
+		popupSec := fs.Int("popup-sec", 6, "Popup auto-dismiss seconds")
+		sound := fs.Bool("sound", false, "Play system alert chime on matching events")
+		webhookURL := fs.String("webhook", "", "POST matching events to webhook URL")
+		webhookFormat := fs.String("webhook-format", "generic", "Webhook format: generic | slack | discord | ntfy")
+		webhookToken := fs.String("webhook-token", "", "Optional webhook bearer/token secret")
+		scriptCmd := fs.String("script", "", "Run shell command template on matching events")
+		onEvents := fs.String("on-events", "NEW_HOST,HOST_OFFLINE,MAC_CHANGED,DUP_MAC", "Comma-separated event types that trigger actions")
+		ignorePrivate := fs.Bool("ignore-private", false, "Ignore randomized/private MACs (sleeping phones/laptops) for actions")
+		ignoreTypes := fs.String("ignore-types", "", "Comma-separated device types to ignore for actions (e.g. mobile,media)")
+		ignoreHosts := fs.String("ignore-hosts", "", "Comma-separated ignore rules (MAC, IP, range, CIDR, name:/vendor:/group:)")
+		hostRuleSpec := fs.String("host-rule", "", "Semicolon-separated per-host rules for known devices, e.g. 'MAC=mute;MAC2=HOST_OFFLINE,MAC_CHANGED:popup,sound'")
 		_ = fs.Parse(os.Args[2:])
+
+		evList := []string{}
+		for _, p := range strings.Split(*onEvents, ",") {
+			if s := strings.TrimSpace(p); s != "" {
+				evList = append(evList, strings.ToUpper(s))
+			}
+		}
+		actCfg := models.ActionConfig{
+			PopupEnabled:     *popup,
+			PopupCorner:      *popupCorner,
+			PopupDurationSec: *popupSec,
+			SoundEnabled:     *sound,
+			WebhookEnabled: *webhookURL != "",
+			WebhookURL:     *webhookURL,
+			WebhookFormat:  *webhookFormat,
+			WebhookToken:   *webhookToken,
+			ScriptEnabled:  *scriptCmd != "",
+			ScriptCommand:  *scriptCmd,
+			Events:         evList,
+			IgnoreRandomizedMAC: *ignorePrivate,
+			IgnoreTypes:         splitTrim(*ignoreTypes, true),
+			IgnoreHosts:         splitTrim(*ignoreHosts, false),
+			HostRules:           parseHostRulesCLI(*hostRuleSpec),
+		}
+		disp := actions.NewDispatcher()
+		disp.SetLogHook(func(e actions.LogEntry) {
+			status := "OK"
+			if !e.OK {
+				status = "ERR"
+			}
+			fmt.Fprintf(os.Stderr, "  [ACTION:%s:%s] %s (%s)\n", strings.ToUpper(e.Kind), status, e.Event, e.Message)
+		})
 
 		cfg := eng.ProfileConfig(*profile)
 		cfg.Targets = *targets
 		mCfg := models.DefaultMonitorConfig()
 		mCfg.IntervalSec = *interval
 		mCfg.GraceCycles = *grace
+		mCfg.Actions = actCfg
 		tr := monitor.NewTracker(mCfg)
+		tr.SetActionHook(func(ev models.ChangeEvent) {
+			disp.Dispatch(actCfg, ev)
+		})
 
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
@@ -511,6 +621,65 @@ func outputBytes(path string, data []byte) {
 	fmt.Println()
 }
 
+func parseHostRulesCLI(spec string) []models.HostActionRule {
+	var out []models.HostActionRule
+	for _, entry := range strings.Split(spec, ";") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		eq := strings.IndexByte(entry, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(entry[:eq])
+		val := strings.TrimSpace(entry[eq+1:])
+		if strings.EqualFold(val, "mute") {
+			out = append(out, models.HostActionRule{Key: key, Mode: "mute"})
+			continue
+		}
+		rule := models.HostActionRule{Key: key, Mode: "custom"}
+		evPart := val
+		if colon := strings.IndexByte(val, ':'); colon >= 0 {
+			evPart = val[:colon]
+			chPart := val[colon+1:]
+			rule.OverrideChannels = true
+			for _, ch := range splitTrim(chPart, true) {
+				switch ch {
+				case "popup":
+					rule.PopupEnabled = true
+				case "sound":
+					rule.SoundEnabled = true
+				case "webhook":
+					rule.WebhookEnabled = true
+				case "script":
+					rule.ScriptEnabled = true
+				}
+			}
+		}
+		for _, ev := range splitTrim(evPart, false) {
+			rule.Events = append(rule.Events, strings.ToUpper(ev))
+		}
+		out = append(out, rule)
+	}
+	return out
+}
+
+func splitTrim(s string, lower bool) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		v := strings.TrimSpace(p)
+		if v == "" {
+			continue
+		}
+		if lower {
+			v = strings.ToLower(v)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 func emptyDash(s string) string {
 	if s == "" {
 		return "-"
@@ -531,6 +700,13 @@ Usage:
                      [--timeout ms] [--retries n] [--concurrency n]
                      [--format table|json|csv] [--out file]
   probewire-cli watch [--profile standard] [--targets "192.168.1.0/24"] [--interval 30] [--grace 2] [--cycles 0]
+                      [--popup] [--popup-corner bottom-right|bottom-left|top-right|top-left] [--popup-sec 6]
+                      [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--webhook-token secret]
+                      [--script cmd] [--on-events "NEW_HOST,HOST_OFFLINE,MAC_CHANGED,DUP_MAC"]
+                      [--ignore-private] [--ignore-types "mobile,media"] [--ignore-hosts "AA:BB:...,192.168.1.100-120"]
+                      [--host-rule "MAC=mute;MAC2=HOST_OFFLINE,MAC_CHANGED:popup,sound"]
+  probewire-cli action-test [--popup] [--popup-corner ...] [--popup-sec 6] [--popup-theme dark|light]
+                            [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--script cmd]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]

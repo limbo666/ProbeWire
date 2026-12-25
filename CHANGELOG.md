@@ -2,6 +2,24 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [0.6.0] - 2026-12-25
+### Added
+- **Automated Event Actions** (`internal/actions`, **Options → Event Actions**, CLI `watch` flags & `action-test`):
+  - React automatically when **Watch Mode** detects matching events (`NEW_HOST`, `HOST_OFFLINE`, `HOST_ONLINE`, `IP_CHANGED`, `MAC_CHANGED`, `PORT_OPENED`, `PORT_CLOSED`, `DUP_MAC`; `BASELINE` always skipped).
+  - **Desktop Corner Popup (Tray-Ready)** (`popup_windows.go`): native topmost, non-activating Win32 popup styled with ProbeWire's exact **Dark / Light** theme and severity accent bar, selectable screen corner (**Bottom-Right**, **Bottom-Left**, **Top-Right**, **Top-Left**), configurable auto-dismiss (`2–60s`), click-to-dismiss, vertical stacking, and full taskbar-aware work-area positioning — works even when ProbeWire is minimized or hidden in the future system tray.
+  - **Ignore Rules (Quiet Noisy / Sleeping Devices):** toggle **Ignore randomized/private MACs**, ignore by device type (`mobile`, `media`, `iot`, `unknown`, `pc`, `vm`), or add per-line host rules (exact MAC, IP, IPv4 range, CIDR, `name:`, `vendor:`, `group:`, `# comments`), plus **right-click host → Mute/Unmute Actions for Host**.
+  - **Per-Host Action Rules (Known Hosts):** right-click any host (or click **Action Rule…** inside Edit Device) to pick **Inherit**, **Mute**, or **Custom** (overrides global ignore toggles — e.g. ignore all `mobile` except one VIP phone — with optional event & channel overrides), tagged `MUTE` / `RULE` in the table, managed in **Options → Event Actions**, and available on CLI via `--host-rule`.
+  - **Native Sound Alert** (`user32.dll!MessageBeep` — distinct info/warn/alert chimes, zero console flash).
+  - **HTTP Webhook** (`POST`, 6s timeout) supporting **Generic JSON**, **Discord**, **Slack**, and **ntfy.sh** formats plus optional Bearer / `X-ProbeWire-Token` auth secret.
+  - **Silent Custom Script / Command** (`CREATE_NO_WINDOW`, 15s timeout) with newline-sanitized placeholders (`{event}`, `{severity}`, `{ip}`, `{mac}`, `{name}`, `{vendor}`, `{details}`, `{cycle}`).
+  - **Test Sound / Webhook / Script** buttons, **Recent Action Log** (last 50 deliveries), and a subtle **`Actions: ...`** pill in the Monitor status strip when enabled.
+  - **CLI:** `probewire-cli watch --sound --webhook <URL> --webhook-format <fmt> --webhook-token <secret> --script <cmd> --on-events "..."` and standalone `probewire-cli action-test`.
+- **Quick Edit Device Dialog**: double-clicking any host's **Name / Title** cell opens a small themed dialog to edit Alias, Group, Device Type (Auto-detect/presets/custom), Color Tag, and Notes (`Enter` / `Ctrl+Enter` to save).
+
+### Fixed
+- **Reliable double-click on Monitor rows**: replaced full `tbody.innerHTML` rebuild on row click with in-place `.selected` toggling so native `dblclick` always fires on both **IP Address** (opens most probable web port) and **Name / Title** (opens Edit Device dialog).
+- **`About` header button**: updated tab selectors in `main.js` to `.app-header .tab[data-tab]` so `About` opens and highlights properly after the top-down header refactor.
+
 ## [0.5.0] - 2026-12-25
 ### Added
 - **Native Windows WLAN Analyzer** (`internal/discovery/wlan`, **OPERATE → Wi-Fi**, CLI `wifi`):

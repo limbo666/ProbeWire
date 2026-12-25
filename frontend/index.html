@@ -13,7 +13,7 @@
       <div class="title-mark" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
         <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
         <span class="app-title">ProbeWire</span>
-        <span id="versionLabel" class="app-ver">0.5.0</span>
+        <span id="versionLabel" class="app-ver">0.6.0</span>
       </div>
 
       <nav class="tab-strip" role="tablist" aria-label="Primary navigation">
@@ -219,6 +219,7 @@
             <span>Missing: <strong id="mcMissing" class="c-warn">0</strong></span>
             <span>Offline: <strong id="mcOffline" class="c-err">0</strong></span>
           </div>
+          <button id="monActionsPill" type="button" class="link-mini mono hidden" title="Automated Event Actions enabled — click to configure in Options → Event Actions"></button>
           <span id="monCountdown" class="mon-countdown mono"></span>
         </div>
 
@@ -260,7 +261,7 @@
             <tbody id="hostTableBody"></tbody>
           </table>
           <div id="emptyState" class="empty-state">
-            No hosts loaded. Select an adapter or target range and click <strong>Scan</strong> or <strong>Watch</strong>.
+            No hosts loaded. Select an adapter or target range and click <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button> or <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button>.
           </div>
         </div>
 
@@ -388,7 +389,7 @@
             <tbody id="wifiTableBody"></tbody>
           </table>
           <div id="wifiEmptyState" class="empty-state">
-            Click <strong>Scan Wi-Fi</strong> to inspect nearby access points, channels, widths, and congestion.
+            Click <button type="button" class="inline-action-link" data-ui-action="wifi-scan">Scan Wi-Fi</button> to inspect nearby access points, channels, widths, and congestion.
           </div>
         </div>
 
@@ -452,7 +453,7 @@
           <tbody id="eventsTableBody"></tbody>
         </table>
         <div id="evEmptyState" class="empty-state">
-          No change events recorded yet. Start <strong>Watch</strong> (or run repeated scans) to detect new, lost, or changed devices.
+          No change events recorded yet. Start <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button> (or run <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button>) to detect new, lost, or changed devices.
         </div>
       </div>
     </section>
@@ -531,14 +532,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v0.5.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v0.6.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">0.5.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">0.6.0</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -571,7 +572,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v0.5.0</span>
+        <span id="statusVer">v0.6.0</span>
       </div>
     </footer>
   </div>
@@ -591,6 +592,111 @@
     <div id="hpBody" class="hp-body"></div>
   </div>
 
+  <!-- Small Themed Quick Edit Host Dialog (double-click Name / Title cell) -->
+  <div id="hostNoteModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Edit device name and notes">
+    <div class="note-modal">
+      <div class="note-modal-head">
+        <div>
+          <strong id="nmTitle">Edit Device</strong>
+          <span id="nmSub" class="nm-sub mono">—</span>
+        </div>
+        <button id="nmCloseBtn" type="button" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <div id="nmMeta" class="nm-meta mono">—</div>
+        <div class="form-cols-2">
+          <div class="form-row">
+            <label for="nmAlias">Alias / Friendly Name</label>
+            <input id="nmAlias" type="text" placeholder="e.g. Main Router, Gate Camera" />
+          </div>
+          <div class="form-row">
+            <label for="nmGroup">Group</label>
+            <input id="nmGroup" type="text" placeholder="e.g. Core, Cameras, Office" />
+          </div>
+        </div>
+        <div class="form-cols-2">
+          <div class="form-row">
+            <label for="nmType">Device Type (blank = Auto-detect)</label>
+            <input id="nmType" type="text" list="nmTypeList" placeholder="Auto-detect" />
+            <datalist id="nmTypeList">
+              <option value="router"></option><option value="ap"></option><option value="switch"></option>
+              <option value="pc"></option><option value="server"></option><option value="mobile"></option>
+              <option value="camera"></option><option value="iot"></option><option value="printer"></option>
+              <option value="nas"></option><option value="media"></option><option value="vm"></option>
+              <option value="unknown"></option>
+            </datalist>
+          </div>
+          <div class="form-row">
+            <label>Color Tag</label>
+            <div id="nmColorRow" class="nm-color-row"></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="nmNotes">Notes / Remarks</label>
+          <textarea id="nmNotes" rows="4" placeholder="Location, owner, static IP reason, port notes…"></textarea>
+        </div>
+      </div>
+      <div class="note-modal-foot">
+        <span class="tag-muted" style="font-size:11px">Saved by MAC inside active site / fingerprint</span>
+        <div class="note-modal-foot-btns">
+          <button id="nmRuleBtn" type="button" class="btn" title="Configure per-host Event Action rule for this device">Action Rule…</button>
+          <button id="nmCancelBtn" type="button" class="btn">Cancel</button>
+          <button id="nmSaveBtn" type="button" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-Host Event Action Rule Dialog (for known hosts) -->
+  <div id="hostRuleModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Per-host action rule">
+    <div class="note-modal">
+      <div class="note-modal-head">
+        <div>
+          <strong id="hrTitle">Action Rule</strong>
+          <span id="hrSub" class="nm-sub mono">—</span>
+        </div>
+        <button id="hrCloseBtn" type="button" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <div id="hrMeta" class="nm-meta mono">—</div>
+        <div class="hr-modes">
+          <label class="check-row"><input type="radio" name="hrMode" value="inherit" checked /> <span><strong>Inherit global rules</strong> (use Event Actions &amp; Ignore Rules)</span></label>
+          <label class="check-row"><input type="radio" name="hrMode" value="mute" /> <span><strong>Mute all actions</strong> for this host (never popup/sound/webhook/script)</span></label>
+          <label class="check-row"><input type="radio" name="hrMode" value="custom" /> <span><strong>Custom rule</strong> (overrides global ignore toggles — great for VIP phones, routers &amp; cameras)</span></label>
+        </div>
+        <div id="hrCustomWrap" class="hr-custom-wrap hidden">
+          <div class="form-row">
+            <label>Trigger on events (leave blank = all non-BASELINE)</label>
+            <div class="check-grid act-events-grid">
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="NEW_HOST" /> <code>NEW_HOST</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="HOST_OFFLINE" /> <code>HOST_OFFLINE</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="HOST_ONLINE" /> <code>HOST_ONLINE</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="IP_CHANGED" /> <code>IP_CHANGED</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="MAC_CHANGED" /> <code>MAC_CHANGED</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="DUP_MAC" /> <code>DUP_MAC</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="PORT_OPENED" /> <code>PORT_OPENED</code></label>
+              <label class="check-row"><input type="checkbox" class="hr-ev-chk" value="PORT_CLOSED" /> <code>PORT_CLOSED</code></label>
+            </div>
+          </div>
+          <label class="check-row" style="margin-top:6px"><input id="hrOverrideCh" type="checkbox" /> <span>Override action channels for this host</span></label>
+          <div id="hrChWrap" class="act-ig-types hidden" style="margin-top:4px">
+            <label class="check-inline"><input id="hrChPopup" type="checkbox" /> Popup</label>
+            <label class="check-inline"><input id="hrChSound" type="checkbox" /> Sound</label>
+            <label class="check-inline"><input id="hrChWebhook" type="checkbox" /> Webhook</label>
+            <label class="check-inline"><input id="hrChScript" type="checkbox" /> Script</label>
+          </div>
+        </div>
+      </div>
+      <div class="note-modal-foot">
+        <span class="tag-muted" style="font-size:11px">Keyed by MAC (survives DHCP changes)</span>
+        <div class="note-modal-foot-btns">
+          <button id="hrCancelBtn" type="button" class="btn">Cancel</button>
+          <button id="hrSaveBtn" type="button" class="btn btn-primary">Save Rule</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Right-Click Context Menu -->
   <div id="ctxMenu" class="ctx-menu hidden">
     <button data-ctx="web">Open Web (HTTP/HTTPS)</button>
@@ -603,6 +709,9 @@
     <button data-ctx="conflict">Check IP Conflict…</button>
     <div class="ctx-sep"></div>
     <button data-ctx="set-type">Set Device Type…</button>
+    <button data-ctx="edit-notes">Edit Name / Notes…</button>
+    <button data-ctx="toggle-mute" id="ctxMuteBtn">Mute Actions for Host</button>
+    <button data-ctx="host-rule">Action Rule for Host…</button>
     <div class="ctx-color-row" id="ctxColorRow" title="Assign Color Group"></div>
     <div class="ctx-sep"></div>
     <button data-ctx="copy-ip">Copy IP</button>
@@ -623,6 +732,7 @@
           <button class="prefs-cat active" data-pcat="general">General</button>
           <button class="prefs-cat" data-pcat="scanning">Scanning</button>
           <button class="prefs-cat" data-pcat="monitoring">Monitoring</button>
+          <button class="prefs-cat" data-pcat="actions">Event Actions</button>
           <button class="prefs-cat" data-pcat="profiles">Network Profiles</button>
           <button class="prefs-cat" data-pcat="fingerprints">Network Fingerprints</button>
           <button class="prefs-cat" data-pcat="persistence">Persistence &amp; Data</button>
@@ -738,10 +848,145 @@
             </div>
           </div>
 
+          <!-- Event Actions (Sound / Webhook / Script) -->
+          <div id="pcat-actions" class="prefs-page">
+            <h3>Automated Event Actions <button type="button" class="help-q" data-help="actions" aria-label="Help: Automated Event Actions">?</button></h3>
+            <p class="help-text">React automatically when <strong>Watch Mode</strong> detects changes (<code>BASELINE</code> startup events are always skipped). Scripts run silently with no flashing console windows.</p>
+
+            <fieldset class="group-box">
+              <legend>Trigger On Events</legend>
+              <div class="check-grid act-events-grid">
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="NEW_HOST" checked /> <span><code>NEW_HOST</code> (joined)</span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="HOST_OFFLINE" checked /> <span><code>HOST_OFFLINE</code> (lost)</span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="HOST_ONLINE" /> <span><code>HOST_ONLINE</code> (returned)</span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="IP_CHANGED" /> <span><code>IP_CHANGED</code></span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="MAC_CHANGED" checked /> <span><code>MAC_CHANGED</code></span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="DUP_MAC" checked /> <span><code>DUP_MAC</code> (conflict)</span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="PORT_OPENED" /> <span><code>PORT_OPENED</code></span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="PORT_CLOSED" /> <span><code>PORT_CLOSED</code></span></label>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Ignore Rules (Quiet Noisy / Sleeping Devices)</legend>
+              <label class="check-row" style="margin-bottom:6px"><input id="actIgnorePriv" type="checkbox" /> <span>Ignore <strong>randomized / private MACs</strong> (recommended for sleeping phones &amp; laptops)</span></label>
+              <div class="act-ig-types" style="margin-bottom:7px">
+                <span class="tag-muted" style="font-size:11px">Ignore types:</span>
+                <label class="check-inline"><input type="checkbox" class="act-ig-type-chk" value="mobile" /> mobile</label>
+                <label class="check-inline"><input type="checkbox" class="act-ig-type-chk" value="media" /> media</label>
+                <label class="check-inline"><input type="checkbox" class="act-ig-type-chk" value="iot" /> iot</label>
+                <label class="check-inline"><input type="checkbox" class="act-ig-type-chk" value="unknown" /> unknown</label>
+                <label class="check-inline"><input type="checkbox" class="act-ig-type-chk" value="pc" /> pc</label>
+                <label class="check-inline"><input type="checkbox" class="act-ig-type-chk" value="vm" /> vm</label>
+              </div>
+              <div class="form-row">
+                <label for="actIgnoreHosts">Ignore Hosts / Rules (one per line; <code># comment</code> supported)</label>
+                <textarea id="actIgnoreHosts" class="mono" rows="3" placeholder="# Sleeping phone by MAC (survives DHCP changes)&#10;AA:BB:CC:DD:EE:FF&#10;192.168.1.100-120&#10;vendor:apple"></textarea>
+              </div>
+              <div class="tag-muted" style="font-size:11px">
+                Supports: MAC (<code>AA:BB:CC:DD:EE:FF</code>), IP, range (<code>192.168.1.100-120</code>), CIDR (<code>/29</code>), <code>name:</code>, <code>vendor:</code>, <code>group:</code>. Right-click any row to mute/unmute quickly.
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Per-Host Rules (Known Hosts)</legend>
+              <div class="tag-muted" style="font-size:11px;margin-bottom:6px">
+                Custom rules override global ignore toggles (e.g. ignore all <code>mobile</code> devices, but still alert when a specific phone or router goes offline). Right-click any row → <strong>Action Rule for Host…</strong> to add one.
+              </div>
+              <div id="actHostRulesList" class="act-log-wrap mono">
+                <div class="tag-muted">No per-host rules configured.</div>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Desktop Corner Popup (Tray-Ready)</legend>
+              <label class="check-row" style="margin-bottom:6px"><input id="actPopupEnabled" type="checkbox" /> Show a small themed native popup window in a screen corner (non-focus-stealing, works even when minimized)</label>
+              <div class="form-cols-2">
+                <div class="form-row">
+                  <label for="actPopupCorner">Screen Corner</label>
+                  <select id="actPopupCorner">
+                    <option value="bottom-right" selected>Bottom-Right</option>
+                    <option value="bottom-left">Bottom-Left</option>
+                    <option value="top-right">Top-Right</option>
+                    <option value="top-left">Top-Left</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="actPopupSec">Auto-Dismiss (sec)</label>
+                  <input id="actPopupSec" type="number" min="2" max="60" value="6" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button id="actTestPopupBtn" type="button" class="btn btn-sm">Test Popup</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Sound Alert</legend>
+              <div class="act-inline-row">
+                <label class="check-inline"><input id="actSoundEnabled" type="checkbox" /> Play native Windows alert chime (distinct tones for info / warn / alert)</label>
+                <button id="actTestSoundBtn" type="button" class="btn btn-sm">Test Sound</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>HTTP Webhook</legend>
+              <label class="check-row" style="margin-bottom:6px"><input id="actWebhookEnabled" type="checkbox" /> POST matching events to webhook URL (Slack, Discord, ntfy.sh, Home Assistant, custom)</label>
+              <div class="form-row">
+                <label for="actWebhookUrl">Webhook URL</label>
+                <input id="actWebhookUrl" type="text" placeholder="https://ntfy.sh/my-lan-alerts or Discord/Slack webhook URL" spellcheck="false" />
+              </div>
+              <div class="form-cols-2">
+                <div class="form-row">
+                  <label for="actWebhookFormat">Payload Format</label>
+                  <select id="actWebhookFormat">
+                    <option value="generic">Generic JSON</option>
+                    <option value="discord">Discord</option>
+                    <option value="slack">Slack</option>
+                    <option value="ntfy">ntfy.sh (plain text)</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="actWebhookToken">Bearer / Secret Token (optional)</label>
+                  <input id="actWebhookToken" type="text" placeholder="Optional auth secret" spellcheck="false" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button id="actTestWebhookBtn" type="button" class="btn btn-sm">Test Webhook</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Custom Script / Command</legend>
+              <label class="check-row" style="margin-bottom:6px"><input id="actScriptEnabled" type="checkbox" /> Run command silently on matching events (15s timeout, no console flash)</label>
+              <div class="form-row">
+                <label for="actScriptCmd">Command Template</label>
+                <input id="actScriptCmd" type="text" class="mono" placeholder='echo {event} {ip} {mac} {name} >> C:\temp\lan-events.log' spellcheck="false" />
+              </div>
+              <div class="tag-muted" style="font-size:11px;margin-bottom:6px">
+                Placeholders: <code>{event}</code> <code>{severity}</code> <code>{ip}</code> <code>{mac}</code> <code>{name}</code> <code>{vendor}</code> <code>{details}</code> <code>{cycle}</code>
+              </div>
+              <div class="form-actions">
+                <button id="actTestScriptBtn" type="button" class="btn btn-sm">Test Script</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Recent Action Log</legend>
+              <div id="actLogWrap" class="act-log-wrap mono">
+                <div class="tag-muted">No action deliveries recorded yet.</div>
+              </div>
+              <div class="form-actions" style="margin-top:6px">
+                <button id="actRefreshLogBtn" type="button" class="btn btn-sm">Refresh</button>
+                <button id="actClearLogBtn" type="button" class="btn btn-sm">Clear Log</button>
+              </div>
+            </fieldset>
+          </div>
+
           <!-- Network Profiles -->
           <div id="pcat-profiles" class="prefs-page">
             <h3>Network Profiles</h3>
-            <p class="help-text">Isolate settings, aliases, color tags, baselines, and optional saved results per network site (e.g. Home, Office, Client Site). Use <strong>Default (Ad-hoc)</strong> for clean one-off scans.</p>
+            <p class="help-text">Isolate settings, aliases, color tags, baselines, and optional saved results per network site (e.g. Home, Office, Client Site). Use <strong>Default (Temp)</strong> for clean one-off scans.</p>
             <div id="profilesList" class="profiles-list"></div>
             <fieldset class="group-box" style="margin-top:10px">
               <legend>Save New Profile from Current Settings</legend>

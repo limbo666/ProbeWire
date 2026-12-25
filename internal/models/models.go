@@ -297,18 +297,61 @@ type SubnetInfo struct {
 	IsPrivate   bool   `json:"isPrivate"`
 }
 
+// HostActionRule defines per-host Event Action behavior for a known device (matched by MAC, then IP).
+type HostActionRule struct {
+	Key              string   `json:"key"`              // Normalized MAC (preferred) or IPv4
+	Label            string   `json:"label,omitempty"`  // Friendly name shown in Options → Event Actions
+	Mode             string   `json:"mode"`             // mute | custom
+	Events           []string `json:"events,omitempty"` // Event types when Mode == "custom" (empty = all non-BASELINE)
+	OverrideChannels bool     `json:"overrideChannels,omitempty"`
+	PopupEnabled     bool     `json:"popupEnabled,omitempty"`
+	SoundEnabled     bool     `json:"soundEnabled,omitempty"`
+	WebhookEnabled   bool     `json:"webhookEnabled,omitempty"`
+	ScriptEnabled    bool     `json:"scriptEnabled,omitempty"`
+}
+
+// ActionConfig configures automated reactions when Watch Mode emits ChangeEvents.
+type ActionConfig struct {
+	SoundEnabled        bool             `json:"soundEnabled"`
+	PopupEnabled        bool             `json:"popupEnabled"`
+	PopupCorner         string           `json:"popupCorner"`         // bottom-right | bottom-left | top-right | top-left
+	PopupDurationSec    int              `json:"popupDurationSec"`    // Auto-dismiss seconds (2-60, default 6)
+	WebhookEnabled      bool             `json:"webhookEnabled"`
+	WebhookURL          string           `json:"webhookUrl"`
+	WebhookFormat       string           `json:"webhookFormat"` // generic | slack | discord | ntfy
+	WebhookToken        string           `json:"webhookToken"`
+	ScriptEnabled       bool             `json:"scriptEnabled"`
+	ScriptCommand       string           `json:"scriptCommand"`
+	Events              []string         `json:"events"`              // e.g. NEW_HOST, HOST_OFFLINE, MAC_CHANGED, DUP_MAC
+	IgnoreRandomizedMAC bool             `json:"ignoreRandomizedMac"` // Silence sleeping phones/laptops using rotating private MACs
+	IgnoreTypes         []string         `json:"ignoreTypes"`         // e.g. mobile, media, iot
+	IgnoreHosts         []string         `json:"ignoreHosts"`         // MAC, IP, range, CIDR, name:/vendor:/group: rules
+	HostRules           []HostActionRule `json:"hostRules,omitempty"` // Per-host overrides for known devices
+}
+
+// DefaultActionConfig returns safe defaults (all actions disabled until opted in).
+func DefaultActionConfig() ActionConfig {
+	return ActionConfig{
+		PopupCorner:      "bottom-right",
+		PopupDurationSec: 6,
+		WebhookFormat:    "generic",
+		Events:           []string{"NEW_HOST", "HOST_OFFLINE", "MAC_CHANGED", "DUP_MAC"},
+	}
+}
+
 // MonitorConfig configures continuous scheduled LAN monitoring & change detection.
 type MonitorConfig struct {
-	Enabled         bool `json:"enabled"`
-	IntervalSec     int  `json:"intervalSec"`     // Seconds between sweep completions (min 5s)
-	GraceCycles     int  `json:"graceCycles"`     // Consecutive missed sweeps before OFFLINE (default 2)
-	TrackPorts      bool `json:"trackPorts"`      // Emit PORT_OPENED / PORT_CLOSED diffs
-	TrackIPMAC      bool `json:"trackIpMac"`      // Emit IP_CHANGED / MAC_CHANGED diffs
-	TrackMissing    bool `json:"trackMissing"`    // Emit info event on first missed sweep
-	EmitDupMAC      bool `json:"emitDupMac"`      // Emit DUP_MAC event when conflict first appears
-	NotifySound     bool `json:"notifySound"`     // Reserved for v0.4 beep/sound action hook
-	KeepOfflineRows bool `json:"keepOfflineRows"` // Keep offline hosts visible in Monitor grid
-	MinReliableRuns int  `json:"minReliableRuns"` // Minimum Watch cycles before showing reliability rating (default 5)
+	Enabled         bool         `json:"enabled"`
+	IntervalSec     int          `json:"intervalSec"`     // Seconds between sweep completions (min 5s)
+	GraceCycles     int          `json:"graceCycles"`     // Consecutive missed sweeps before OFFLINE (default 2)
+	TrackPorts      bool         `json:"trackPorts"`      // Emit PORT_OPENED / PORT_CLOSED diffs
+	TrackIPMAC      bool         `json:"trackIpMac"`      // Emit IP_CHANGED / MAC_CHANGED diffs
+	TrackMissing    bool         `json:"trackMissing"`    // Emit info event on first missed sweep
+	EmitDupMAC      bool         `json:"emitDupMac"`      // Emit DUP_MAC event when conflict first appears
+	NotifySound     bool         `json:"notifySound"`     // Legacy alias synced with Actions.SoundEnabled
+	KeepOfflineRows bool         `json:"keepOfflineRows"` // Keep offline hosts visible in Monitor grid
+	MinReliableRuns int          `json:"minReliableRuns"` // Minimum Watch cycles before showing reliability rating (default 5)
+	Actions         ActionConfig `json:"actions"`         // Automated event actions (sound/webhook/script)
 }
 
 // DefaultMonitorConfig returns reliable engineering defaults (avoids Wi-Fi flapping).
@@ -323,6 +366,7 @@ func DefaultMonitorConfig() MonitorConfig {
 		NotifySound:     false,
 		KeepOfflineRows: true,
 		MinReliableRuns: 5,
+		Actions:         DefaultActionConfig(),
 	}
 }
 
@@ -337,8 +381,11 @@ type ChangeEvent struct {
 	IP           string    `json:"ip"`
 	MAC          string    `json:"mac"`
 	Name         string    `json:"name"`
-	Vendor       string    `json:"vendor"`
-	Details      string    `json:"details"`
+	Vendor        string    `json:"vendor"`
+	DeviceType    string    `json:"deviceType,omitempty"`
+	Group         string    `json:"group,omitempty"`
+	RandomizedMAC bool      `json:"randomizedMac,omitempty"`
+	Details       string    `json:"details"`
 	OldValue     string    `json:"oldValue,omitempty"`
 	NewValue     string    `json:"newValue,omitempty"`
 	Acknowledged bool      `json:"acknowledged,omitempty"`

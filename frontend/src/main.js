@@ -124,7 +124,7 @@ function applyTheme(theme, density) {
 }
 
 function switchTab(name) {
-  document.querySelectorAll('.tab-strip .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.app-header .tab[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   if (name === 'events') refreshEvents();
 }
@@ -132,6 +132,7 @@ function switchTab(name) {
 function switchPrefsCat(name) {
   document.querySelectorAll('.prefs-cat').forEach((b) => b.classList.toggle('active', b.dataset.pcat === name));
   document.querySelectorAll('.prefs-page').forEach((p) => p.classList.toggle('active', p.id === `pcat-${name}`));
+  if (name === 'actions') refreshActionLog();
 }
 
 function switchInspTab(name) {
@@ -154,6 +155,89 @@ function webUrlForHost(h) {
   return (p === 80 || p === 443) ? `${proto}://${h.ip}` : `${proto}://${h.ip}:${p}`;
 }
 
+const DEFAULT_ACTION_EVENTS = ['NEW_HOST', 'HOST_OFFLINE', 'MAC_CHANGED', 'DUP_MAC'];
+
+function readActionConfig() {
+  const events = Array.from(document.querySelectorAll('.act-ev-chk:checked')).map((c) => c.value);
+  const ignoreTypes = Array.from(document.querySelectorAll('.act-ig-type-chk:checked')).map((c) => c.value);
+  const ignoreHosts = (el('actIgnoreHosts')?.value || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return {
+    popupEnabled: !!el('actPopupEnabled')?.checked,
+    popupCorner: el('actPopupCorner')?.value || 'bottom-right',
+    popupDurationSec: Math.max(2, Math.min(60, Number(el('actPopupSec')?.value) || 6)),
+    soundEnabled: !!el('actSoundEnabled')?.checked,
+    webhookEnabled: !!el('actWebhookEnabled')?.checked,
+    webhookUrl: (el('actWebhookUrl')?.value || '').trim(),
+    webhookFormat: el('actWebhookFormat')?.value || 'generic',
+    webhookToken: (el('actWebhookToken')?.value || '').trim(),
+    scriptEnabled: !!el('actScriptEnabled')?.checked,
+    scriptCommand: (el('actScriptCmd')?.value || '').trim(),
+    events,
+    ignoreRandomizedMac: !!el('actIgnorePriv')?.checked,
+    ignoreTypes,
+    ignoreHosts,
+    hostRules: state.settings?.monitor?.actions?.hostRules || []
+  };
+}
+
+function applyActionConfigToUI(ac) {
+  const cfg = ac || {};
+  const evSet = new Set((cfg.events && cfg.events.length ? cfg.events : DEFAULT_ACTION_EVENTS).map((e) => String(e).toUpperCase()));
+  document.querySelectorAll('.act-ev-chk').forEach((c) => { c.checked = evSet.has(c.value); });
+  const igTypeSet = new Set((cfg.ignoreTypes || []).map((t) => String(t).toLowerCase()));
+  document.querySelectorAll('.act-ig-type-chk').forEach((c) => { c.checked = igTypeSet.has(c.value); });
+  if (el('actIgnorePriv')) el('actIgnorePriv').checked = !!cfg.ignoreRandomizedMac;
+  if (el('actIgnoreHosts')) el('actIgnoreHosts').value = (cfg.ignoreHosts || []).join('\n');
+  renderHostRulesList(cfg.hostRules || []);
+  if (el('actPopupEnabled')) el('actPopupEnabled').checked = !!cfg.popupEnabled;
+  if (el('actPopupCorner')) el('actPopupCorner').value = cfg.popupCorner || 'bottom-right';
+  if (el('actPopupSec')) el('actPopupSec').value = String(cfg.popupDurationSec || 6);
+  if (el('actSoundEnabled')) el('actSoundEnabled').checked = !!cfg.soundEnabled;
+  if (el('actWebhookEnabled')) el('actWebhookEnabled').checked = !!cfg.webhookEnabled;
+  if (el('actWebhookUrl')) el('actWebhookUrl').value = cfg.webhookUrl || '';
+  if (el('actWebhookFormat')) el('actWebhookFormat').value = cfg.webhookFormat || 'generic';
+  if (el('actWebhookToken')) el('actWebhookToken').value = cfg.webhookToken || '';
+  if (el('actScriptEnabled')) el('actScriptEnabled').checked = !!cfg.scriptEnabled;
+  if (el('actScriptCmd')) el('actScriptCmd').value = cfg.scriptCommand || '';
+  updateActionsPill(cfg);
+}
+
+function updateActionsPill(cfg) {
+  const pill = el('monActionsPill');
+  if (!pill) return;
+  const active = [];
+  if (cfg?.popupEnabled) active.push('Popup');
+  if (cfg?.soundEnabled) active.push('Sound');
+  if (cfg?.webhookEnabled && cfg?.webhookUrl) active.push('Hook');
+  if (cfg?.scriptEnabled && cfg?.scriptCommand) active.push('Script');
+  if (!active.length) {
+    pill.classList.add('hidden');
+    return;
+  }
+  pill.textContent = `Actions: ${active.join('+')}`;
+  pill.classList.remove('hidden');
+}
+
+async function refreshActionLog() {
+  const wrap = el('actLogWrap');
+  if (!wrap) return;
+  try {
+    const items = (await getApp()?.GetActionLog()) || [];
+    if (!items.length) {
+      wrap.innerHTML = '<div class="tag-muted">No action deliveries recorded yet.</div>';
+      return;
+    }
+    wrap.innerHTML = items.map((x) => {
+      const cls = x.ok ? 'c-ok' : 'c-err';
+      const ts = new Date(x.timestamp).toLocaleTimeString();
+      return `<div class="act-log-item" title="${esc(x.message)}"><span class="tag-muted">${esc(ts)}</span> <strong class="${cls}">[${esc(x.kind.toUpperCase())}:${x.ok ? 'OK' : 'ERR'}]</strong> ${esc(x.event)} — ${esc(x.message)}</div>`;
+    }).join('');
+  } catch { /* ignore */ }
+}
+
 function readMonitorConfig() {
   const interval = Math.max(5, Number(el('monIntervalInput').value) || Number(el('watchIntervalSelect').value) || 30);
   const grace = Math.max(1, Math.min(10, Number(el('monGraceInput').value) || 2));
@@ -161,6 +245,7 @@ function readMonitorConfig() {
   el('monIntervalInput').value = String(interval);
   if (el('monMinRelInput')) el('monMinRelInput').value = String(minRel);
   if ([15, 30, 60, 120, 300, 600].includes(interval)) el('watchIntervalSelect').value = String(interval);
+  const actions = readActionConfig();
   return {
     enabled: true,
     intervalSec: interval,
@@ -170,7 +255,9 @@ function readMonitorConfig() {
     trackIpMac: el('monTrackIpMac').checked,
     trackMissing: el('monTrackMissing').checked,
     emitDupMac: el('monEmitDupMac').checked,
-    keepOfflineRows: el('monKeepOffline').checked
+    notifySound: actions.soundEnabled,
+    keepOfflineRows: el('monKeepOffline').checked,
+    actions
   };
 }
 
@@ -186,6 +273,9 @@ function applyMonitorConfigToUI(mc) {
   el('monTrackMissing').checked = !!mc.trackMissing;
   el('monEmitDupMac').checked = mc.emitDupMac !== false;
   el('monKeepOffline').checked = mc.keepOfflineRows !== false;
+  const ac = { ...(mc.actions || {}) };
+  if (mc.notifySound) ac.soundEnabled = true;
+  applyActionConfigToUI(ac);
 }
 
 function readSettingsFromOptionsUI() {
@@ -778,6 +868,247 @@ function updateSummary() {
   el('exportBtn').disabled = arr.length === 0 || state.scanning;
 }
 
+function selectRowInPlace(ip) {
+  state.selectedIP = ip;
+  const tbody = el('hostTableBody');
+  if (!tbody) return;
+  tbody.querySelectorAll('tr').forEach((r) => {
+    r.classList.toggle('selected', r.dataset.ip === ip);
+  });
+}
+
+let noteModalIP = null;
+let noteModalColor = '';
+
+function closeHostNoteModal() {
+  el('hostNoteModal')?.classList.add('hidden');
+  noteModalIP = null;
+}
+
+function openHostNoteModal(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  noteModalIP = ip;
+  noteModalColor = h.color || '';
+  el('nmTitle').textContent = displayName(h) || 'Edit Device';
+  el('nmSub').textContent = h.ip;
+  const metaParts = [h.mac || 'No MAC', h.vendor || 'Unknown vendor'];
+  if (h.hostname) metaParts.push(`PTR: ${h.hostname}`);
+  if (h.httpTitle) metaParts.push(`HTTP: ${h.httpTitle}`);
+  el('nmMeta').textContent = metaParts.join('  •  ');
+  el('nmAlias').value = h.alias || '';
+  el('nmGroup').value = h.group || '';
+  el('nmType').value = h.typeOverride || '';
+  el('nmNotes').value = h.notes || '';
+  renderNoteModalColors();
+  el('hostNoteModal').classList.remove('hidden');
+  setTimeout(() => { el('nmAlias').focus(); el('nmAlias').select(); }, 20);
+}
+
+function renderNoteModalColors() {
+  const row = el('nmColorRow');
+  if (!row) return;
+  row.innerHTML = COLOR_ORDER.map((c) => `<button type="button" class="color-swatch-btn ${c ? `c-tag-${c}` : 'c-tag-none'} ${noteModalColor === c ? 'active' : ''}" data-nm-color="${c}" title="${COLOR_LABELS[c]}"></button>`).join('');
+  row.querySelectorAll('[data-nm-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      noteModalColor = btn.dataset.nmColor;
+      renderNoteModalColors();
+    });
+  });
+}
+
+async function saveHostNoteModal() {
+  if (!noteModalIP) return;
+  const h = state.hosts.get(noteModalIP);
+  if (!h) return;
+  const alias = el('nmAlias').value.trim();
+  const group = el('nmGroup').value.trim();
+  const typeOverride = el('nmType').value.trim().toLowerCase();
+  const notes = el('nmNotes').value.trim();
+  const color = noteModalColor;
+  try {
+    const res = await getApp()?.SaveAnnotation(h.mac, h.ip, alias, notes, group, color, typeOverride);
+    Object.assign(h, { alias, group, typeOverride, notes, color });
+    if (res && res.deviceType) {
+      h.deviceType = res.deviceType;
+      h.typeConfidence = res.typeConfidence || 0;
+      h.typeReason = res.typeReason || '';
+    } else if (typeOverride) {
+      h.deviceType = typeOverride;
+      h.typeConfidence = 100;
+      h.typeReason = 'Manual override';
+    }
+    closeHostNoteModal();
+    renderTable();
+    if (state.selectedIP === h.ip) renderInspector();
+    toast(`Saved ${h.ip}${alias ? ` (${alias})` : ''}`, 2200);
+  } catch (e) {
+    toast(`Save failed: ${e}`, 3500);
+  }
+}
+
+function hostMuteToken(h) {
+  const mac = (h?.mac || '').trim().toUpperCase();
+  return (mac && mac !== '00:00:00:00:00:00') ? mac : (h?.ip || '').trim();
+}
+
+function isHostActionMuted(h) {
+  const tok = hostMuteToken(h);
+  if (!tok) return false;
+  const list = state.settings?.monitor?.actions?.ignoreHosts || [];
+  return list.some((r) => r.trim().toUpperCase() === tok.toUpperCase());
+}
+
+async function toggleMuteHostActions(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  const tok = hostMuteToken(h);
+  if (!tok) return;
+  if (!state.settings.monitor) state.settings.monitor = {};
+  if (!state.settings.monitor.actions) state.settings.monitor.actions = readActionConfig();
+  const list = [...(state.settings.monitor.actions.ignoreHosts || [])];
+  const idx = list.findIndex((r) => r.trim().toUpperCase() === tok.toUpperCase());
+  let muted = false;
+  if (idx >= 0) {
+    list.splice(idx, 1);
+  } else {
+    list.push(tok);
+    muted = true;
+  }
+  state.settings.monitor.actions.ignoreHosts = list;
+  applyActionConfigToUI(state.settings.monitor.actions);
+  try {
+    await getApp()?.SaveSettings(state.settings);
+    toast(muted ? `Muted actions for ${h.ip} (${tok})` : `Unmuted actions for ${h.ip} (${tok})`, 2600);
+  } catch (e) {
+    toast(`Save failed: ${e}`, 3500);
+  }
+}
+
+function getHostRule(h) {
+  const list = state.settings?.monitor?.actions?.hostRules || [];
+  const mac = (h?.mac || '').trim().toUpperCase();
+  if (mac && mac !== '00:00:00:00:00:00') {
+    const byMac = list.find((r) => (r.key || '').trim().toUpperCase().replace(/-/g, ':') === mac);
+    if (byMac) return byMac;
+  }
+  const ip = (h?.ip || '').trim();
+  return list.find((r) => (r.key || '').trim() === ip) || null;
+}
+
+function renderHostRulesList(rules) {
+  const wrap = el('actHostRulesList');
+  if (!wrap) return;
+  if (!rules?.length) {
+    wrap.innerHTML = '<div class="tag-muted">No per-host rules configured.</div>';
+    return;
+  }
+  wrap.innerHTML = rules.map((r, i) => {
+    const desc = r.mode === 'mute'
+      ? '<span class="c-warn">MUTED</span>'
+      : `<span class="c-ok">CUSTOM</span> ${esc((r.events || []).join(', ') || 'all events')}${r.overrideChannels ? ` (${[r.popupEnabled && 'popup', r.soundEnabled && 'sound', r.webhookEnabled && 'webhook', r.scriptEnabled && 'script'].filter(Boolean).join('+') || 'none'})` : ''}`;
+    return `<div class="hr-list-item"><span><strong>${esc(r.key)}</strong>${r.label ? ` — ${esc(r.label)}` : ''} · ${desc}</span><span><button type="button" class="link-mini" data-hr-edit="${i}">Edit</button> · <button type="button" class="link-mini" data-hr-del="${i}">Remove</button></span></div>`;
+  }).join('');
+  wrap.querySelectorAll('[data-hr-edit]').forEach((b) => b.addEventListener('click', () => openHostRuleModalByRule(rules[Number(b.dataset.hrEdit)])));
+  wrap.querySelectorAll('[data-hr-del]').forEach((b) => b.addEventListener('click', async () => {
+    const idx = Number(b.dataset.hrDel);
+    const list = [...(state.settings.monitor.actions.hostRules || [])];
+    list.splice(idx, 1);
+    state.settings.monitor.actions.hostRules = list;
+    applyActionConfigToUI(state.settings.monitor.actions);
+    await getApp()?.SaveSettings(state.settings);
+    renderTable();
+    toast('Removed per-host rule', 2000);
+  }));
+}
+
+let hrTargetKey = '';
+let hrTargetLabel = '';
+
+function closeHostRuleModal() {
+  el('hostRuleModal')?.classList.add('hidden');
+  hrTargetKey = '';
+}
+
+function syncHostRuleVisibility() {
+  const mode = document.querySelector('input[name="hrMode"]:checked')?.value || 'inherit';
+  el('hrCustomWrap')?.classList.toggle('hidden', mode !== 'custom');
+  el('hrChWrap')?.classList.toggle('hidden', !el('hrOverrideCh')?.checked);
+}
+
+function openHostRuleModalByRule(rule) {
+  if (!rule) return;
+  hrTargetKey = rule.key;
+  hrTargetLabel = rule.label || '';
+  el('hrTitle').textContent = rule.label || 'Edit Host Rule';
+  el('hrSub').textContent = rule.key;
+  el('hrMeta').textContent = `Key: ${rule.key}`;
+  populateHostRuleForm(rule);
+  el('hostRuleModal').classList.remove('hidden');
+}
+
+function openHostRuleModal(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  const tok = hostMuteToken(h);
+  hrTargetKey = tok;
+  hrTargetLabel = displayName(h) || h.vendor || '';
+  el('hrTitle').textContent = displayName(h) || 'Action Rule';
+  el('hrSub').textContent = h.ip;
+  el('hrMeta').textContent = `Key: ${tok}  •  ${h.vendor || 'Unknown'}  •  Type: ${h.deviceType || 'unknown'}`;
+  populateHostRuleForm(getHostRule(h));
+  el('hostRuleModal').classList.remove('hidden');
+}
+
+function populateHostRuleForm(rule) {
+  const mode = rule?.mode || 'inherit';
+  document.querySelectorAll('input[name="hrMode"]').forEach((r) => { r.checked = r.value === mode; });
+  const evSet = new Set((rule?.events || []).map((e) => String(e).toUpperCase()));
+  document.querySelectorAll('.hr-ev-chk').forEach((c) => { c.checked = evSet.has(c.value); });
+  el('hrOverrideCh').checked = !!rule?.overrideChannels;
+  el('hrChPopup').checked = !!rule?.popupEnabled;
+  el('hrChSound').checked = !!rule?.soundEnabled;
+  el('hrChWebhook').checked = !!rule?.webhookEnabled;
+  el('hrChScript').checked = !!rule?.scriptEnabled;
+  syncHostRuleVisibility();
+}
+
+async function saveHostRuleModal() {
+  if (!hrTargetKey) return;
+  const mode = document.querySelector('input[name="hrMode"]:checked')?.value || 'inherit';
+  if (!state.settings.monitor) state.settings.monitor = {};
+  if (!state.settings.monitor.actions) state.settings.monitor.actions = readActionConfig();
+  const list = [...(state.settings.monitor.actions.hostRules || [])];
+  const normKey = hrTargetKey.trim().toUpperCase().replace(/-/g, ':');
+  const idx = list.findIndex((r) => (r.key || '').trim().toUpperCase().replace(/-/g, ':') === normKey);
+  if (mode === 'inherit') {
+    if (idx >= 0) list.splice(idx, 1);
+  } else {
+    const newRule = {
+      key: hrTargetKey,
+      label: hrTargetLabel,
+      mode,
+      events: Array.from(document.querySelectorAll('.hr-ev-chk:checked')).map((c) => c.value),
+      overrideChannels: !!el('hrOverrideCh').checked,
+      popupEnabled: !!el('hrChPopup').checked,
+      soundEnabled: !!el('hrChSound').checked,
+      webhookEnabled: !!el('hrChWebhook').checked,
+      scriptEnabled: !!el('hrChScript').checked
+    };
+    if (idx >= 0) list[idx] = newRule; else list.push(newRule);
+  }
+  state.settings.monitor.actions.hostRules = list;
+  applyActionConfigToUI(state.settings.monitor.actions);
+  try {
+    await getApp()?.SaveSettings(state.settings);
+    closeHostRuleModal();
+    renderTable();
+    toast(mode === 'inherit' ? `Cleared rule for ${hrTargetKey}` : `Saved ${mode.toUpperCase()} rule for ${hrTargetKey}`, 2400);
+  } catch (e) {
+    toast(`Save rule failed: ${e}`, 3500);
+  }
+}
+
 function renderTable() {
   const rows = filteredHosts();
   const tbody = el('hostTableBody');
@@ -816,8 +1147,12 @@ function renderTable() {
     if (h.randomizedMac) macTags.push('<span class="tag tag-muted">PRIV</span>');
     if (h.duplicateMac) macTags.push('<span class="tag tag-warn">DUP</span>');
     const grpTag = h.group ? `<span class="tag">${esc(h.group.toUpperCase())}</span>` : '';
+    const hRule = getHostRule(h);
+    const ruleTag = hRule
+      ? `<span class="tag ${hRule.mode === 'mute' ? 'tag-muted' : 'tag-ok'}" title="Per-host action rule: ${hRule.mode}">${hRule.mode === 'mute' ? 'MUTE' : 'RULE'}</span>`
+      : (isHostActionMuted(h) ? '<span class="tag tag-muted" title="Actions muted in Ignore Hosts">MUTE</span>' : '');
     const rawName = displayName(h);
-    const nameCell = rawName ? `${esc(rawName)}${grpTag}` : (h.probing ? '<span class="probing-tag">probing…</span>' : '—');
+    const nameCell = rawName ? `${esc(rawName)}${grpTag}${ruleTag}` : (h.probing ? '<span class="probing-tag">probing…</span>' : (ruleTag || '—'));
     const ports = (h.openPorts || []).join(', ') || (h.probing ? '…' : '—');
     const rtt = h.rttMs > 0 ? `${h.rttMs.toFixed(1)} ms` : '—';
     let relCell = '';
@@ -837,7 +1172,7 @@ function renderTable() {
         <td>${stateBadge(h)}</td>
         <td class="color-cell"><button class="color-swatch-btn ${swCls}" data-color-ip="${esc(h.ip)}" title="Color: ${COLOR_LABELS[h.color || '']} (click to change)"></button></td>
         <td class="mono ip-cell" data-open-ip="${esc(h.ip)}" title="Double-click to open ${esc(webUrl)} in default browser">${esc(h.ip)}${ipTags.join('')}</td>
-        <td title="${esc(rawName)}">${nameCell}</td>
+        <td class="name-cell" data-edit-ip="${esc(h.ip)}" title="${rawName ? `${esc(rawName)} — ` : ''}Double-click to edit alias, group, color, type &amp; notes">${nameCell}</td>
         <td class="mono">${esc(h.mac || '—')}${macTags.join('')}</td>
         <td title="${esc(h.vendor)}">${esc(h.vendor || '—')}</td>
         <td><button class="type-cell-btn" data-type-ip="${esc(h.ip)}" title="${h.typeOverride ? 'Manual override — click to edit type or revert to Auto-detect' : 'Click to manually assign device type'}">${esc(h.deviceType || 'unknown')}${h.typeOverride ? '<span class="type-manual-mark">*</span>' : ''}</button></td>
@@ -874,15 +1209,26 @@ function renderTable() {
     });
   });
 
+  tbody.querySelectorAll('[data-edit-ip]').forEach((td) => {
+    td.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      openHostNoteModal(td.dataset.editIp);
+    });
+  });
+
   tbody.querySelectorAll('tr').forEach((tr) => {
     const ip = tr.dataset.ip;
-    tr.addEventListener('click', () => { state.selectedIP = ip; renderTable(); renderInspector(); });
+    // Toggle .selected in place so the DOM node survives between clicks — required for dblclick!
+    tr.addEventListener('click', () => { selectRowInPlace(ip); renderInspector(); });
     tr.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      state.selectedIP = ip;
       state.ctxIP = ip;
-      renderTable(); renderInspector();
+      selectRowInPlace(ip);
+      renderInspector();
       const menu = el('ctxMenu');
+      const hObj = state.hosts.get(ip);
+      const muteBtn = el('ctxMuteBtn');
+      if (muteBtn && hObj) muteBtn.textContent = isHostActionMuted(hObj) ? 'Unmute Actions for Host' : 'Mute Actions for Host';
       el('ctxColorRow').innerHTML = COLOR_ORDER.map((c) => `<button class="color-swatch-btn ${c ? `c-tag-${c}` : 'c-tag-none'}" data-ctx-color="${c}" title="${COLOR_LABELS[c]}"></button>`).join('');
       el('ctxColorRow').querySelectorAll('button').forEach((cb) => cb.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -1277,7 +1623,7 @@ function makeDraggable(win, handle) {
 }
 
 function bindEvents() {
-  document.querySelectorAll('.tab-strip .tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  document.querySelectorAll('.app-header .tab[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   document.querySelectorAll('.prefs-cat').forEach((b) => b.addEventListener('click', () => switchPrefsCat(b.dataset.pcat)));
   document.querySelectorAll('.insp-tab').forEach((b) => b.addEventListener('click', () => switchInspTab(b.dataset.insp)));
 
@@ -1291,6 +1637,8 @@ function bindEvents() {
       el('filtersPanel').classList.add('hidden');
       el('ctxMenu').classList.add('hidden');
       closeHelpPopover();
+      closeHostNoteModal();
+      closeHostRuleModal();
     }
   });
 
@@ -1529,6 +1877,9 @@ function bindEvents() {
       case 'diag': openDiagWindow(h.ip, true, (h.openPorts || []).includes(80) ? '80' : ''); break;
       case 'conflict': runConflictCheck(h.ip); break;
       case 'set-type': openTypePicker(h.ip, null); break;
+      case 'edit-notes': openHostNoteModal(h.ip); break;
+      case 'toggle-mute': await toggleMuteHostActions(h.ip); break;
+      case 'host-rule': openHostRuleModal(h.ip); break;
       case 'copy-ip': copyText(h.ip, 'IP copied'); break;
       case 'copy-mac': h.mac && copyText(h.mac, 'MAC copied'); break;
       case 'copy-json': copyText(JSON.stringify(h, null, 2), 'JSON copied'); break;
@@ -1612,6 +1963,19 @@ const HELP_CONTENT = {
         <li><strong>Isolated APs:</strong> If your own connected AP is the only one visible on a standard channel, it stays recommended.</li>
       </ul>`
   },
+  actions: {
+    title: 'Automated Event Actions',
+    html: `
+      <p>Automatically alert or integrate whenever <strong>Watch Mode</strong> detects a matching change (<code>BASELINE</code> startup events are always skipped).</p>
+      <ul>
+        <li><strong>Ignore Rules:</strong> Silence noisy sleeping phones via <em>Ignore randomized/private MACs</em>, device type toggles (<code>mobile</code>, <code>media</code>, <code>iot</code>), or per-host rules (MAC, IP, range, CIDR, <code>name:</code>, <code>vendor:</code>, <code>group:</code>). Right-click any host row to mute/unmute quickly.</li>
+        <li><strong>Desktop Corner Popup:</strong> Native topmost window matching Dark/Light theme at any screen corner (<code>Bottom-Right</code>, <code>Bottom-Left</code>, <code>Top-Right</code>, <code>Top-Left</code>). Non-focus-stealing, click to dismiss, stacks multiple alerts, and ready for future System Tray mode.</li>
+        <li><strong>Sound Alert:</strong> Native Windows system chime — zero external audio files or popups.</li>
+        <li><strong>Webhook:</strong> HTTP <code>POST</code> (6s timeout) in <em>Generic JSON</em>, <em>Discord</em>, <em>Slack</em>, or <em>ntfy.sh</em> format with optional bearer token.</li>
+        <li><strong>Custom Script:</strong> Runs silently (<code>CREATE_NO_WINDOW</code>) with 15s timeout and safe placeholders: <code>{event}</code>, <code>{severity}</code>, <code>{ip}</code>, <code>{mac}</code>, <code>{name}</code>, <code>{vendor}</code>, <code>{details}</code>, <code>{cycle}</code>.</li>
+      </ul>
+      <div class="hp-note">Click <strong>Test Sound / Webhook / Script</strong> to verify delivery before starting Watch Mode.</div>`
+  },
   conflict: {
     title: 'IP Conflict Detection (Safe Mode)',
     html: `
@@ -1686,8 +2050,8 @@ function renderWiFiTable() {
     tbody.innerHTML = '';
     empty.classList.remove('hidden');
     empty.innerHTML = rep?.permissionDenied
-      ? 'Wi-Fi scanning is paused while Windows Location access is off. See the explanation above — or continue using <strong>Monitor</strong>, <strong>Diag</strong>, and <strong>Tools</strong> with no permissions needed.'
-      : 'Click <strong>Scan Wi-Fi</strong> to inspect nearby access points, channels, widths, and congestion.';
+      ? 'Wi-Fi scanning is paused while Windows Location access is off. See the explanation above — or continue using <button type="button" class="inline-action-link" data-ui-action="tab-monitor">Monitor</button>, <button type="button" class="inline-action-link" data-ui-action="open-diag">Diag</button>, and <button type="button" class="inline-action-link" data-ui-action="tab-tools">Tools</button> with no permissions needed.'
+      : 'Click <button type="button" class="inline-action-link" data-ui-action="wifi-scan">Scan Wi-Fi</button> to inspect nearby access points, channels, widths, and congestion.';
     return;
   }
   empty.classList.add('hidden');
@@ -1842,6 +2206,55 @@ async function runConflictCheck(targetIP) {
   }
 }
 
+  // Clickable empty-state action advice links (Scan, Watch, Scan Wi-Fi, Monitor, Diag, Tools)
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('[data-ui-action]');
+    if (!link) return;
+    switch (link.dataset.uiAction) {
+      case 'scan': el('scanBtn')?.click(); break;
+      case 'watch': el('watchBtn')?.click(); break;
+      case 'wifi-scan': runWiFiScan(true); break;
+      case 'tab-monitor': switchTab('monitor'); break;
+      case 'tab-tools': switchTab('tools'); break;
+      case 'open-diag': el('openDiagBtn')?.click(); break;
+    }
+  });
+
+  // Event Actions controls
+  el('monActionsPill')?.addEventListener('click', () => openOptionsWindow('actions'));
+  const runActionTest = async (kind, label) => {
+    try {
+      const msg = await getApp()?.TestAction(kind, readActionConfig());
+      toast(`${label} OK: ${msg}`, 3000);
+    } catch (e) {
+      toast(`${label} failed: ${e}`, 4500);
+    }
+    refreshActionLog();
+  };
+  el('actTestPopupBtn')?.addEventListener('click', () => runActionTest('popup', 'Popup'));
+  el('actTestSoundBtn')?.addEventListener('click', () => runActionTest('sound', 'Sound'));
+  el('actTestWebhookBtn')?.addEventListener('click', () => runActionTest('webhook', 'Webhook'));
+  el('actTestScriptBtn')?.addEventListener('click', () => runActionTest('script', 'Script'));
+  el('actRefreshLogBtn')?.addEventListener('click', refreshActionLog);
+  el('actClearLogBtn')?.addEventListener('click', async () => { await getApp()?.ClearActionLog(); refreshActionLog(); toast('Action log cleared', 1800); });
+
+  // Quick Edit Host Notes modal
+  el('nmCloseBtn')?.addEventListener('click', closeHostNoteModal);
+  el('nmCancelBtn')?.addEventListener('click', closeHostNoteModal);
+  el('nmSaveBtn')?.addEventListener('click', saveHostNoteModal);
+  el('nmRuleBtn')?.addEventListener('click', () => { const ip = noteModalIP; closeHostNoteModal(); if (ip) openHostRuleModal(ip); });
+
+  // Per-Host Event Action Rule modal
+  el('hrCloseBtn')?.addEventListener('click', closeHostRuleModal);
+  el('hrCancelBtn')?.addEventListener('click', closeHostRuleModal);
+  el('hrSaveBtn')?.addEventListener('click', saveHostRuleModal);
+  el('hostRuleModal')?.addEventListener('click', (e) => { if (e.target.id === 'hostRuleModal') closeHostRuleModal(); });
+  document.querySelectorAll('input[name="hrMode"]').forEach((r) => r.addEventListener('change', syncHostRuleVisibility));
+  el('hrOverrideCh')?.addEventListener('change', syncHostRuleVisibility);
+  el('hostNoteModal')?.addEventListener('click', (e) => { if (e.target.id === 'hostNoteModal') closeHostNoteModal(); });
+  el('nmAlias')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveHostNoteModal(); } });
+  el('nmNotes')?.addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); saveHostNoteModal(); } });
+
   // Context-sensitive ? help buttons
   el('helpPopover')?.addEventListener('click', (e) => e.stopPropagation());
   el('hpCloseBtn')?.addEventListener('click', closeHelpPopover);
@@ -1952,6 +2365,9 @@ async function runConflictCheck(targetIP) {
       renderTable(); renderInspector();
     });
     rt.EventsOn('monitor:status', renderMonitorBar);
+    rt.EventsOn('action:log', () => {
+      if (!el('optionsWindow').classList.contains('hidden') && el('pcat-actions').classList.contains('active')) refreshActionLog();
+    });
     rt.EventsOn('netfp:active', (det) => { state.activeFP = det; updateStatusFP(det); });
     rt.EventsOn('monitor:event', (ev) => {
       state.events.unshift(ev); if (state.events.length > 1000) state.events.pop();

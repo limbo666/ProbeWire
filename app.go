@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/probewire/probewire/internal/actions"
 	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
@@ -29,6 +30,7 @@ type App struct {
 	ctx           context.Context
 	engine        *core.Engine
 	tracker       *monitor.Tracker
+	dispatcher    *actions.Dispatcher
 	mu            sync.Mutex
 	scanning      bool
 	monitoring    bool
@@ -49,15 +51,28 @@ func NewApp() *App {
 	eng := core.NewEngine()
 	tr := monitor.NewTracker(eng.GetSettings().Monitor)
 	return &App{
-		engine:  eng,
-		tracker: tr,
+		engine:     eng,
+		tracker:    tr,
+		dispatcher: actions.NewDispatcher(),
 	}
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.dispatcher.SetTheme(a.engine.GetSettings().Theme)
+	a.dispatcher.SetLogHook(func(entry actions.LogEntry) {
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "action:log", entry)
+		}
+	})
 	a.tracker.SetActionHook(func(ev models.ChangeEvent) {
 		wailsRuntime.EventsEmit(a.ctx, "monitor:event", ev)
+		// Fire configured automated event actions (sound / webhook / script) asynchronously.
+		actCfg := a.engine.GetSettings().Monitor.Actions
+		if a.engine.GetSettings().Monitor.NotifySound {
+			actCfg.SoundEnabled = true
+		}
+		a.dispatcher.Dispatch(actCfg, ev)
 		// Persist event history if user opted in.
 		if a.engine.GetSettings().PersistEvents {
 			_ = a.engine.Store.SaveEvents(a.engine.GetSettings().ActiveProfileID, a.tracker.Events())
@@ -268,6 +283,7 @@ func (a *App) SaveSettings(settings models.AppSettings) error {
 	if settings.Monitor.IntervalSec <= 0 {
 		settings.Monitor = models.DefaultMonitorConfig()
 	}
+	a.dispatcher.SetTheme(settings.Theme)
 	a.tracker.SetConfig(settings.Monitor)
 	return a.engine.SaveSettings(settings)
 }
@@ -513,6 +529,23 @@ func (a *App) AcknowledgeEvents() {
 func (a *App) ClearEvents() {
 	a.tracker.ClearEvents()
 	a.emitMonitorStatus()
+}
+
+// TestAction runs a synthetic test for sound, webhook, or script actions.
+func (a *App) TestAction(kind string, cfg models.ActionConfig) (string, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	defer cancel()
+	return a.dispatcher.Test(ctx, kind, cfg)
+}
+
+// GetActionLog returns recent automated action execution outcomes (newest first).
+func (a *App) GetActionLog() []actions.LogEntry {
+	return a.dispatcher.Log()
+}
+
+// ClearActionLog clears recorded action delivery logs.
+func (a *App) ClearActionLog() {
+	a.dispatcher.ClearLog()
 }
 
 // ExportEventsCSV prompts for a path and exports change events as CSV.

@@ -94,6 +94,14 @@ Watch Mode runs repeated non-overlapping scans so you can spot devices arriving,
      - **`OFFLINE`** *(red)* — missed `≥ Grace Cycles` consecutive sweeps
 3. Click **Set Baseline** anytime to lock the currently online devices as the new reference state.
 4. Click **Events** to view, filter, mark read, clear, or export change history (`CSV` / `JSON`).
+5. *(Optional)* Press **`Ctrl+,` → Event Actions** to trigger a **Desktop Corner Popup** (native themed, non-focus-stealing, selectable corner — works even when minimized), **Sound Alert**, **HTTP Webhook** (*Generic JSON*, *Discord*, *Slack*, or *ntfy.sh*), or **silent Custom Script** whenever selected Watch events fire (`BASELINE` startup events are always skipped). Test any action directly with **Test Popup / Sound / Webhook / Script** or from the CLI:
+
+```powershell
+.\dist\probewire-cli.exe action-test --popup --popup-corner bottom-right --popup-sec 5
+.\dist\probewire-cli.exe watch --profile standard --interval 30 --popup --sound --ignore-private --ignore-types "mobile,media" --host-rule "6C:3B:6B:E1:08:18=HOST_OFFLINE,MAC_CHANGED:popup,sound" --webhook "https://ntfy.sh/my-lan" --webhook-format ntfy
+```
+
+> **Silencing Sleeping Phones & Setting Per-Host Rules:** In **Options → Event Actions → Ignore Rules**, tick **Ignore randomized / private MACs** and/or **`mobile`**, or add exact MAC/IP/range/CIDR/`name:`/`vendor:`/`group:` rules (one per line). For known hosts, **right-click any row → Action Rule for Host…** (or click **Action Rule…** inside Edit Device) to choose **Inherit**, **Mute**, or **Custom** — custom rules override global ignore toggles so you can mute all `mobile` devices while still alerting on a specific phone or router.
 
 > **Duplicate-MAC Safety:** Devices sharing one MAC across multiple IPs (such as Wi-Fi repeaters, bridges, or proxy-ARP devices) are flagged `DUP` and tracked by IP so they never emit false `IP_CHANGED` ping-pong events.
 
@@ -173,6 +181,7 @@ ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **
 | `Ctrl + ,` | Open **Options** window |
 | `Esc` | Close active dialog, picker, help popover, or context menu |
 | Double-click IP cell | Open most probable web interface (`8006`, `8123`, `5001`, `5000`, `8443`, `8080`, `80`, `443`) in default browser |
+| Double-click Name / Title cell | Open themed **Edit Device** dialog (alias, group, color, type, notes) |
 | Right-click row | Quick actions (`Web`, `RDP`, `SMB`, `SSH`, `WoL`, `Diag`, `Set Type`, Color swatches, Copy) |
 | Click column header | Sort ascending / descending (numeric IPv4, RTT, Port count, Color, State) |
 | Click `?` beside Set Baseline | Toggle Monitor state legend |

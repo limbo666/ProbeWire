@@ -1222,6 +1222,15 @@ html[data-density="normal"] .data-grid tbody td {
   padding: 0 10px !important;
   margin-left: 2px;
 }
+.header-actions .tab-about.active {
+  color: var(--text-strong);
+  background: var(--bg);
+  border-bottom-color: var(--accent);
+}
+.header-actions .tab-about.active .nav-icon {
+  color: var(--link);
+  opacity: 1;
+}
 
 /* ── Contextual Monitor Toolbar — shaded visual control groups ── */
 .monitor-toolbar {
@@ -2429,7 +2438,7 @@ html[data-density="normal"] .data-grid tbody td {
   font-size: 11px;
 }
 
-/* Toast */
+/* Interactive IP (dblclick web) & Name/Title (dblclick notes modal) cells */
 .ip-cell {
   cursor: pointer;
 }
@@ -2437,6 +2446,173 @@ html[data-density="normal"] .data-grid tbody td {
   text-decoration: underline;
   text-decoration-color: var(--link);
   text-underline-offset: 2px;
+}
+
+.name-cell {
+  cursor: text;
+}
+.name-cell:hover {
+  background: rgba(79, 163, 227, 0.08);
+}
+
+/* Small Themed Quick Edit Host Notes Modal */
+.note-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.50);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 150;
+}
+
+.note-modal {
+  width: min(490px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.note-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  background: var(--header);
+  border-bottom: 1px solid var(--border);
+  color: var(--text-strong);
+  font-size: 12.5px;
+}
+
+.nm-sub {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.note-modal-body {
+  padding: 11px 13px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-meta {
+  padding: 5px 8px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nm-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 25px;
+}
+
+.nm-color-row .color-swatch-btn.active {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 1px;
+}
+
+.note-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--header);
+  border-top: 1px solid var(--border);
+}
+
+.note-modal-foot-btns {
+  display: flex;
+  gap: 6px;
+}
+
+/* Event Actions (Options → Event Actions) */
+.act-events-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.act-ig-types {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.hr-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.hr-custom-wrap {
+  padding: 8px 10px;
+  background: var(--panel-alt);
+  border: 1px solid var(--border-subtle);
+}
+.hr-list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.hr-list-item:last-child { border-bottom: none; }
+.act-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.act-log-wrap {
+  max-height: 120px;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  padding: 5px 8px;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.act-log-item {
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.act-log-item:last-child { border-bottom: none; }
+@media (max-width: 680px) {
+  .act-events-grid { grid-template-columns: 1fr; }
+}
+
+.inline-action-link {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.inline-action-link:hover {
+  color: var(--accent-hover);
 }
 
 .toast {

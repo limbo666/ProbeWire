@@ -3,6 +3,7 @@
 import {models} from '../models';
 import {conflict} from '../models';
 import {netfp} from '../models';
+import {actions} from '../models';
 import {wlan} from '../models';
 import {diag} from '../models';
 
@@ -13,6 +14,8 @@ export function CalcSubnet(arg1:string):Promise<models.SubnetInfo>;
 export function CheckIPConflict(arg1:string,arg2:number):Promise<conflict.Report>;
 
 export function CheckWindowsConflictEvents():Promise<string>;
+
+export function ClearActionLog():Promise<void>;
 
 export function ClearAllFingerprints():Promise<void>;
 
@@ -41,6 +44,8 @@ export function ExportEventsJSON():Promise<string>;
 export function ExportJSON():Promise<string>;
 
 export function ExportWiFiCSV():Promise<string>;
+
+export function GetActionLog():Promise<Array<actions.LogEntry>>;
 
 export function GetAppInfo():Promise<Record<string, any>>;
 
@@ -129,6 +134,8 @@ export function StopMonitor():Promise<void>;
 export function StopScan():Promise<void>;
 
 export function SwitchProfile(arg1:string):Promise<models.NetworkProfile>;
+
+export function TestAction(arg1:string,arg2:models.ActionConfig):Promise<string>;
 
 export function UpdateOUIDB():Promise<number>;
 

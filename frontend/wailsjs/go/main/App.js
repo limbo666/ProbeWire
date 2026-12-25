@@ -18,6 +18,10 @@ export function CheckWindowsConflictEvents() {
   return window['go']['main']['App']['CheckWindowsConflictEvents']();
 }
 
+export function ClearActionLog() {
+  return window['go']['main']['App']['ClearActionLog']();
+}
+
 export function ClearAllFingerprints() {
   return window['go']['main']['App']['ClearAllFingerprints']();
 }
@@ -72,6 +76,10 @@ export function ExportJSON() {
 
 export function ExportWiFiCSV() {
   return window['go']['main']['App']['ExportWiFiCSV']();
+}
+
+export function GetActionLog() {
+  return window['go']['main']['App']['GetActionLog']();
 }
 
 export function GetAppInfo() {
@@ -248,6 +256,10 @@ export function StopScan() {
 
 export function SwitchProfile(arg1) {
   return window['go']['main']['App']['SwitchProfile'](arg1);
+}
+
+export function TestAction(arg1, arg2) {
+  return window['go']['main']['App']['TestAction'](arg1, arg2);
 }
 
 export function UpdateOUIDB() {
