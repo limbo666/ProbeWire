@@ -52,7 +52,12 @@ const state = {
   },
   diagRunning: false,
   diagSamples: [],
-  diagStats: null
+  diagStats: null,
+  wifiReport: null,
+  wifiRssiHistory: [],
+  wifiAutoTimer: null,
+  wifiSortKey: 'rssiDbm',
+  wifiSortAsc: false
 };
 
 const webPorts = new Map([
@@ -139,8 +144,11 @@ function displayName(h) {
   return h.alias || h.hostname || h.upnpName || h.httpTitle || h.netbiosName || '';
 }
 
+const WEB_PORT_PRIORITY = [8006, 8123, 5001, 5000, 8443, 9443, 8080, 8081, 8000, 3000, 81, 80, 443];
+
 function webUrlForHost(h) {
-  const p = (h.openPorts || []).find((x) => webPorts.has(x));
+  const open = new Set(h.openPorts || []);
+  const p = WEB_PORT_PRIORITY.find((x) => open.has(x) && webPorts.has(x));
   if (!p) return `http://${h.ip}`;
   const proto = webPorts.get(p);
   return (p === 80 || p === 443) ? `${proto}://${h.ip}` : `${proto}://${h.ip}:${p}`;
@@ -210,8 +218,15 @@ function applySettingsToOptionsUI(s) {
   applyMonitorConfigToUI(s.monitor);
 }
 
+function displayProfileName(p) {
+  if (!p) return 'Default (Temp)';
+  if (p.id === 'default' && (!p.name || p.name === 'Default (Ad-hoc)')) return 'Default (Temp)';
+  return p.name;
+}
+
 function activeProfileObj() {
-  return state.profiles.find((p) => p.id === state.settings.activeProfileId) || state.profiles[0] || { id: 'default', name: 'Default (Ad-hoc)' };
+  const p = state.profiles.find((x) => x.id === state.settings.activeProfileId) || state.profiles[0] || { id: 'default', name: 'Default (Temp)' };
+  return { ...p, name: displayProfileName(p) };
 }
 
 function renderProfilesUI() {
@@ -220,7 +235,7 @@ function renderProfilesUI() {
   for (const p of state.profiles) {
     const o = document.createElement('option');
     o.value = p.id;
-    o.textContent = p.name;
+    o.textContent = displayProfileName(p);
     sel.appendChild(o);
   }
   sel.value = state.settings.activeProfileId || 'default';
@@ -423,17 +438,21 @@ function renderMonitorBar(st) {
   if (!st) return;
   state.monStatus = st;
   const tag = el('monStateTag');
+  const liveDot = el('monLiveDot');
   if (st.active) {
     tag.textContent = st.sweeping ? 'WATCH • SWEEPING' : 'WATCHING';
     tag.className = 'mon-tag active';
+    liveDot?.classList.remove('hidden');
     el('monInfoText').textContent = `${activeProfileObj().name} • Cycle #${st.cycle} • Every ${st.intervalSec}s • Grace ${st.graceCycles}`;
   } else if (st.baselineSet) {
     tag.textContent = 'BASELINE';
     tag.className = 'mon-tag';
+    liveDot?.classList.add('hidden');
     el('monInfoText').textContent = `${activeProfileObj().name} • Cycle #${st.cycle} • Grace ${st.graceCycles}`;
   } else {
     tag.textContent = 'READY';
     tag.className = 'mon-tag';
+    liveDot?.classList.add('hidden');
     el('monInfoText').textContent = `${activeProfileObj().name} — click Scan or Watch`;
   }
   el('mcOnline').textContent = String(st.onlineCount || 0);
@@ -812,11 +831,12 @@ function renderTable() {
     }
     const viaOrChange = h.lastChange ? `<span class="${mState === 'offline' ? 'c-err' : 'c-warn'}">${esc(h.lastChange)}</span>` : esc((h.discoveryModes || []).join('+'));
 
+    const webUrl = webUrlForHost(h);
     return `
       <tr data-ip="${esc(h.ip)}" class="${sel} ${rowCls}">
         <td>${stateBadge(h)}</td>
         <td class="color-cell"><button class="color-swatch-btn ${swCls}" data-color-ip="${esc(h.ip)}" title="Color: ${COLOR_LABELS[h.color || '']} (click to change)"></button></td>
-        <td class="mono">${esc(h.ip)}${ipTags.join('')}</td>
+        <td class="mono ip-cell" data-open-ip="${esc(h.ip)}" title="Double-click to open ${esc(webUrl)} in default browser">${esc(h.ip)}${ipTags.join('')}</td>
         <td title="${esc(rawName)}">${nameCell}</td>
         <td class="mono">${esc(h.mac || '—')}${macTags.join('')}</td>
         <td title="${esc(h.vendor)}">${esc(h.vendor || '—')}</td>
@@ -840,6 +860,17 @@ function renderTable() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       openTypePicker(btn.dataset.typeIp, btn);
+    });
+  });
+
+  tbody.querySelectorAll('[data-open-ip]').forEach((td) => {
+    td.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      const h = state.hosts.get(td.dataset.openIp);
+      if (!h) return;
+      const url = webUrlForHost(h);
+      getApp()?.OpenURL(url);
+      toast(`Opened ${url}`, 2200);
     });
   });
 
@@ -1259,6 +1290,7 @@ function bindEvents() {
       el('typePicker').classList.add('hidden');
       el('filtersPanel').classList.add('hidden');
       el('ctxMenu').classList.add('hidden');
+      closeHelpPopover();
     }
   });
 
@@ -1480,6 +1512,7 @@ function bindEvents() {
     el('colorPicker').classList.add('hidden');
     el('typePicker').classList.add('hidden');
     el('filtersPanel').classList.add('hidden');
+    closeHelpPopover();
   });
   el('exportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportCSV(); if (p) toast(`Saved CSV: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
   el('exportJsonBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportJSON(); if (p) toast(`Saved JSON: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
@@ -1501,6 +1534,287 @@ function bindEvents() {
       case 'copy-json': copyText(JSON.stringify(h, null, 2), 'JSON copied'); break;
     }
   }));
+
+// ── Context-Sensitive ? Help Popover ─────────────────────────────────────────
+const HELP_CONTENT = {
+  profile: {
+    title: 'Scan Depth (Speed vs. Detail)',
+    html: `
+      <p>Controls <strong>how thoroughly</strong> ProbeWire scans each host. Pick <strong>Standard</strong> for everyday accuracy.</p>
+      <table class="hp-table">
+        <thead><tr><th>Depth</th><th>Time (/24)</th><th>What it runs</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Quick</strong></td><td class="mono">~4s</td><td>ICMP + alive-only ARP, rDNS PTR. 350ms, 0 retries, 128 workers. No TCP/multicast/banners.</td></tr>
+          <tr><td><strong>Standard</strong></td><td class="mono">~15s</td><td>ICMP (1 retry) + alive-only ARP + 2× mDNS/SSDP + NetBIOS + <strong>13 quick ports</strong> + HTTP/TLS/SSH/RTSP banners. 500ms, 96 workers.</td></tr>
+          <tr><td><strong>Deep</strong></td><td class="mono">~30–45s</td><td>ICMP (2 retries) + <strong>full active SendARP</strong> on every IP + <strong>Top 50 TCP ports</strong> + all discovery &amp; banners. 700ms, 64 workers.</td></tr>
+          <tr><td><strong>Custom</strong></td><td class="mono">varies</td><td>Selected automatically when you tweak individual settings in <strong>Options → Scanning</strong>.</td></tr>
+        </tbody>
+      </table>
+      <div class="hp-note">Tip: Standard uses retries + timeout-only TCP retries so consecutive runs stay consistent on Wi-Fi.</div>`
+  },
+  'scan-watch': {
+    title: 'Scan vs. Continuous Watch Mode',
+    html: `
+      <ul>
+        <li><strong>Scan:</strong> Runs one two-phase sweep. Phase 1 streams alive hosts live; Phase 2 fingerprints vendors, names, ports &amp; banners in place.</li>
+        <li><strong>Watch:</strong> Repeats non-overlapping sweeps at your chosen interval (<code>15s–10m</code> or custom ≥ <code>5s</code> in Options).</li>
+        <li><strong>Baseline &amp; Grace:</strong> Cycle #1 locks the baseline (<code>BASE</code>). Missing hosts show <code>MISS 1/N</code> before turning <code>OFFLINE</code> to avoid Wi-Fi sleep flapping.</li>
+        <li><strong>Reliability (<code>Rel.</code>):</strong> Hidden at first — appears automatically once Watch collects enough sweeps (default <code>5</code>, configurable in Options → Monitoring).</li>
+      </ul>
+      <div class="hp-note">Duplicate MACs (repeaters/bridges) are tracked by IP so they never spam false <code>IP_CHANGED</code> events.</div>`
+  },
+  network: {
+    title: 'Saved Site (Workspace)',
+    html: `
+      <p>Optional folder for keeping your device labels, colors, and saved baselines separate when you scan different locations (e.g. Home vs. Office).</p>
+      <ul>
+        <li><strong>Default (Temp):</strong> Plain temporary workspace for quick one-off scans — no setup needed.</li>
+        <li><strong>Named Sites:</strong> Create sites like <em>Home LAN</em> or <em>Client Office</em> in <strong>Options → Network Profiles</strong>.</li>
+        <li><strong>Auto-Recognized Networks:</strong> ProbeWire also remembers sites automatically by Gateway IP/MAC + CIDR + SSID in <code>probewire-fingerprints.json</code> beside the <code>.exe</code>.</li>
+      </ul>`
+  },
+  targets: {
+    title: 'Target Range Syntax',
+    html: `
+      <p>ProbeWire supports flexible IPv4 target expressions up to <strong>/16</strong> (65,536 IPs):</p>
+      <ul>
+        <li>Single CIDR: <code>192.168.1.0/24</code></li>
+        <li>Short IP range: <code>192.168.1.1-50</code></li>
+        <li>Full IP range: <code>192.168.1.10-192.168.1.40</code></li>
+        <li>Comma-separated: <code>192.168.1.1-50, 192.168.1.200</code></li>
+      </ul>
+      <div class="hp-note">Need to skip IPs or pre-filter by vendor/type? Set excludes in <strong>Options → Scanning</strong>.</div>`
+  },
+  'color-group': {
+    title: 'Color Tags & Manual Type Editing',
+    html: `
+      <ul>
+        <li><strong>Color Tag:</strong> Click any swatch in the <strong>Color</strong> column (or right-click a row) to assign one of 8 colors. Enable <strong>Group by Color</strong> to cluster rows by tag.</li>
+        <li><strong>Manual Type:</strong> Click any cell in the <strong>Type</strong> column to choose a preset (<code>router</code>, <code>camera</code>, <code>iot</code>, etc.), enter a custom label (e.g. <code>ups</code>, <code>voip</code>), or revert to <strong>Auto-detect</strong>.</li>
+      </ul>
+      <div class="hp-note">Tags &amp; overrides are saved per MAC address inside your active profile / network fingerprint.</div>`
+  },
+  'wifi-scan': {
+    title: 'Wi-Fi Scanning & Auto Refresh',
+    html: `
+      <ul>
+        <li><strong>Scan Wi-Fi:</strong> Triggers a native Windows <code>wlanapi.dll</code> radio sweep and waits for OS scan completion (~3s on typical dual-band adapters).</li>
+        <li><strong>Auto:</strong> Periodically refreshes the survey to track live RSSI on the sparkline and record <strong>BSSID roaming switches</strong>.</li>
+      </ul>
+      <div class="hp-note"><strong>Privacy:</strong> Windows 11 requires Location services for BSSID scans because router MACs can estimate location. ProbeWire never uses GPS and never sends scan data off your PC.</div>`
+  },
+  'wifi-channels': {
+    title: 'Channel Congestion & Best Channel',
+    html: `
+      <ul>
+        <li><strong>2.4 GHz:</strong> Only channels <strong>1, 6, and 11</strong> don't overlap. Nearby APs on adjacent channels add weighted overlap interference based on signal strength (dBm).</li>
+        <li><strong>BSS Load (Util%):</strong> When an AP broadcasts 802.11 tag 11, measured airtime utilization blends 30% into the congestion score.</li>
+        <li><strong>Isolated APs:</strong> If your own connected AP is the only one visible on a standard channel, it stays recommended.</li>
+      </ul>`
+  },
+  conflict: {
+    title: 'IP Conflict Detection (Safe Mode)',
+    html: `
+      <ul>
+        <li>Runs repeated active <code>SendARP</code> + ICMP TTL checks to catch two devices answering for the same IPv4 address (zero ARP spoofing).</li>
+        <li><strong>Windows Events (4199):</strong> Reads the System Event Log for duplicate-IP warnings recorded by Windows.</li>
+        <li><strong>Safe Remediation:</strong> Renew your DHCP lease (<code>ipconfig /renew</code>) or open your router admin to create static DHCP reservations.</li>
+      </ul>`
+  }
+};
+
+let activeHelpKey = null;
+
+function closeHelpPopover() {
+  const pop = el('helpPopover');
+  if (pop) pop.classList.add('hidden');
+  document.querySelectorAll('.help-q.active').forEach((b) => b.classList.remove('active'));
+  activeHelpKey = null;
+}
+
+function openHelpPopover(key, btn) {
+  const pop = el('helpPopover');
+  const info = HELP_CONTENT[key];
+  if (!pop || !info) return;
+  if (activeHelpKey === key && !pop.classList.contains('hidden')) {
+    closeHelpPopover();
+    return;
+  }
+  closeHelpPopover();
+  activeHelpKey = key;
+  btn.classList.add('active');
+  el('hpTitle').textContent = info.title;
+  el('hpBody').innerHTML = info.html;
+  pop.classList.remove('hidden');
+
+  // Position anchored under the ? button, clamped cleanly inside viewport.
+  const rect = btn.getBoundingClientRect();
+  const pw = pop.offsetWidth || 360;
+  const ph = pop.offsetHeight || 220;
+  let left = rect.left;
+  if (left + pw > window.innerWidth - 8) left = window.innerWidth - pw - 8;
+  if (left < 8) left = 8;
+  let top = rect.bottom + 6;
+  if (top + ph > window.innerHeight - 8) {
+    top = Math.max(8, rect.top - ph - 6);
+  }
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
+// ── Native Windows WLAN Analyzer ──────────────────────────────────────────────
+function renderWiFiSpark() {
+  const svg = el('wifiRssiSpark');
+  if (!svg) return;
+  const hist = state.wifiRssiHistory.slice(-40);
+  if (!hist.length) { svg.innerHTML = ''; return; }
+  const w = 120, h = 20;
+  const pts = hist.map((rssi, i) => {
+    const x = hist.length === 1 ? w : (i / (hist.length - 1)) * w;
+    const norm = Math.max(0, Math.min(1, (rssi + 100) / 55));
+    const y = h - 2 - norm * (h - 4);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  svg.innerHTML = `<polyline fill="none" stroke="#3fb950" stroke-width="1.5" points="${pts}" />`;
+}
+
+function renderWiFiTable() {
+  const rep = state.wifiReport;
+  const tbody = el('wifiTableBody');
+  const empty = el('wifiEmptyState');
+  if (!rep || !rep.accessPoints?.length) {
+    tbody.innerHTML = '';
+    empty.classList.remove('hidden');
+    empty.innerHTML = rep?.permissionDenied
+      ? 'Wi-Fi scanning is paused while Windows Location access is off. See the explanation above — or continue using <strong>Monitor</strong>, <strong>Diag</strong>, and <strong>Tools</strong> with no permissions needed.'
+      : 'Click <strong>Scan Wi-Fi</strong> to inspect nearby access points, channels, widths, and congestion.';
+    return;
+  }
+  empty.classList.add('hidden');
+  const bf = el('wifiBandSelect').value;
+  const q = el('wifiSearchInput').value.trim().toLowerCase();
+  let rows = rep.accessPoints.slice();
+  if (bf) rows = rows.filter((a) => a.band === bf);
+  if (q) rows = rows.filter((a) => [a.ssid, a.bssid, a.vendor, a.security, a.wifiGen, a.band].join(' ').toLowerCase().includes(q));
+
+  const dir = state.wifiSortAsc ? 1 : -1;
+  rows.sort((a, b) => {
+    const k = state.wifiSortKey;
+    if (['rssiDbm', 'signalPct', 'channel', 'widthMHz'].includes(k)) return ((a[k] || 0) - (b[k] || 0)) * dir;
+    return String(a[k] || '').localeCompare(String(b[k] || '')) * dir;
+  });
+
+  tbody.innerHTML = rows.map((ap) => {
+    const sigCls = ap.rssiDbm >= -60 ? 'c-ok' : (ap.rssiDbm >= -75 ? 'c-warn' : 'c-err');
+    return `<tr class="${ap.isConnected ? 'wifi-connected' : ''}">
+      <td>${esc(ap.ssid)}${ap.isConnected ? ' <span class="tag tag-ok">LINK</span>' : ''}${ap.hidden ? ' <span class="tag tag-muted">HIDDEN</span>' : ''}</td>
+      <td class="mono">${esc(ap.bssid)}</td>
+      <td title="${esc(ap.vendor)}">${esc(ap.vendor || '—')}</td>
+      <td class="mono">${esc(ap.band)}</td>
+      <td class="col-num mono">${ap.channel}</td>
+      <td class="col-num mono">${ap.widthMHz} MHz</td>
+      <td class="col-num mono ${sigCls}">${ap.rssiDbm} dBm</td>
+      <td class="col-num mono">${ap.signalPct}%</td>
+      <td class="mono">${esc(ap.wifiGen || ap.phyType)}</td>
+      <td>${esc(ap.security)}</td>
+      <td class="col-num mono tag-muted">${ap.hasBssLoad ? `${ap.channelUtilPct}%` : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderWiFiChannels(bands) {
+  const wrap = el('wifiChannelsWrap');
+  if (!bands?.length) {
+    wrap.innerHTML = '<div class="tag-muted" style="padding:10px">No channel data yet.</div>';
+    return;
+  }
+  wrap.innerHTML = bands.map((b) => {
+    const bars = b.channels.map((ch) => {
+      const cls = ch.congestionScore < 30 ? 'ch-fill-low' : (ch.congestionScore < 65 ? 'ch-fill-mid' : 'ch-fill-high');
+      const note = ch.recommended ? ' ★' : '';
+      return `<div class="ch-bar-row mono" title="Ch ${ch.channel} (${ch.centerFreqMHz} MHz): ${ch.apCount} AP(s), ${ch.overlapCount} overlapping, score ${ch.congestionScore}">
+        <span class="${ch.recommended ? 'c-ok' : ''}">Ch ${ch.channel}${note}</span>
+        <div class="ch-track"><div class="ch-fill ${cls}" style="width:${Math.max(0, Math.min(100, ch.congestionScore))}%"></div></div>
+        <span class="tag-muted">${ch.apCount} AP</span>
+      </div>`;
+    }).join('');
+    return `<div class="ch-band-box">
+      <div class="ch-band-head">
+        <strong>${esc(b.band)} (${b.apCount} APs)</strong>
+        <span class="ch-best-pill">BEST: CH ${b.recommendedChannel}</span>
+      </div>
+      ${bars}
+    </div>`;
+  }).join('');
+}
+
+async function runWiFiScan(active = true) {
+  const app = getApp();
+  if (!app?.ScanWiFi) return;
+  const btn = el('wifiScanBtn');
+  btn.disabled = true; btn.textContent = 'Scanning…';
+  try {
+    const rep = await app.ScanWiFi(active);
+    state.wifiReport = rep;
+    const perm = el('wifiPermBanner');
+    if (rep.permissionDenied) {
+      perm.classList.remove('hidden');
+      el('wifiConnTag').textContent = 'PAUSED';
+      el('wifiConnTag').className = 'mon-tag';
+      el('wifiConnText').textContent = 'Location access is off — Wi-Fi BSSID scan paused by Windows 11 privacy policy';
+      el('wifiSummaryInline').textContent = 'OS Location off';
+      el('tabWifiCount').textContent = '—';
+      el('wifiExportBtn').disabled = true;
+      renderWiFiTable();
+      renderWiFiChannels([]);
+      return;
+    }
+    perm.classList.add('hidden');
+    if (rep.errorMessage) {
+      toast(`Wi-Fi scan error: ${rep.errorMessage}`, 4000);
+      el('wifiConnText').textContent = rep.errorMessage;
+      return;
+    }
+    const apCount = (rep.accessPoints || []).length;
+    el('tabWifiCount').textContent = String(apCount);
+    el('wifiExportBtn').disabled = apCount === 0;
+    el('wifiSummaryInline').textContent = `${apCount} AP(s) • ${rep.durationMs}ms`;
+    if (rep.connection) {
+      const c = rep.connection;
+      el('wifiConnTag').textContent = 'CONNECTED';
+      el('wifiConnTag').className = 'mon-tag active';
+      el('wifiConnText').textContent = `${c.ssid} • ${c.bssid} (${c.vendor || 'Unknown'}) • ${c.band} Ch ${c.channel} (${c.widthMHz}MHz) • ${c.rssiDbm} dBm (${c.signalPct}%) • Rx ${Math.round(c.rxRateMbps)}/Tx ${Math.round(c.txRateMbps)} Mbps • ${c.security}`;
+      if (c.rssiDbm < 0) state.wifiRssiHistory.push(c.rssiDbm);
+      renderWiFiSpark();
+    } else {
+      el('wifiConnTag').textContent = 'DISCONNECTED';
+      el('wifiConnTag').className = 'mon-tag';
+      el('wifiConnText').textContent = `${rep.activeInterface || 'Wi-Fi'} not associated`;
+    }
+    const advice = (rep.bands || []).map((b) => `${b.band}: Ch ${b.recommendedChannel}`).join(' • ');
+    el('wifiBestCh').textContent = advice ? `Best: ${advice}` : '';
+    renderWiFiTable();
+    renderWiFiChannels(rep.bands || []);
+
+    const roam = (await app.GetWiFiRoamingLog()) || [];
+    el('wifiRoamingWrap').innerHTML = !roam.length
+      ? '<div class="tag-muted" style="padding:8px">No roaming switches recorded.</div>'
+      : roam.map((r) => `<div class="roam-item">${esc(new Date(r.timestamp).toLocaleTimeString())} • ${esc(r.ssid)}: ${esc(r.fromBssid)} (Ch ${r.fromChannel}) → ${esc(r.toBssid)} (Ch ${r.toChannel})</div>`).join('');
+  } catch (e) {
+    toast(`Wi-Fi scan failed: ${e}`, 4000);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Scan Wi-Fi';
+  }
+}
+
+function setWiFiAutoRefresh(sec) {
+  clearInterval(state.wifiAutoTimer);
+  state.wifiAutoTimer = null;
+  if (sec > 0) {
+    runWiFiScan(true);
+    state.wifiAutoTimer = setInterval(() => runWiFiScan(true), sec * 1000);
+  }
+}
 
 async function runConflictCheck(targetIP) {
   const ip = (targetIP ?? el('toolConflictIP').value).trim();
@@ -1528,7 +1842,39 @@ async function runConflictCheck(targetIP) {
   }
 }
 
+  // Context-sensitive ? help buttons
+  el('helpPopover')?.addEventListener('click', (e) => e.stopPropagation());
+  el('hpCloseBtn')?.addEventListener('click', closeHelpPopover);
+  document.querySelectorAll('.help-q[data-help]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openHelpPopover(btn.dataset.help, btn);
+    });
+  });
+
   // Tools
+  // Wi-Fi Analyzer controls
+  el('wifiScanBtn')?.addEventListener('click', () => runWiFiScan(true));
+  el('wifiRetryBtn')?.addEventListener('click', () => runWiFiScan(true));
+  el('wifiOpenLocBtn')?.addEventListener('click', () => getApp()?.OpenLocationSettings());
+  el('wifiBackLanBtn')?.addEventListener('click', () => switchTab('monitor'));
+  el('wifiAutoSelect')?.addEventListener('change', () => setWiFiAutoRefresh(Number(el('wifiAutoSelect').value) || 0));
+  el('wifiBandSelect')?.addEventListener('change', renderWiFiTable);
+  el('wifiSearchInput')?.addEventListener('input', renderWiFiTable);
+  el('wifiExportBtn')?.addEventListener('click', async () => {
+    try { const p = await getApp()?.ExportWiFiCSV(); if (p) toast(`Saved Wi-Fi CSV: ${p}`); }
+    catch (e) { toast(`${e}`, 3500); }
+  });
+  document.querySelectorAll('#view-wifi .data-grid thead th.wsortable').forEach((th) => {
+    th.addEventListener('click', () => {
+      const k = th.dataset.wsort;
+      if (state.wifiSortKey === k) state.wifiSortAsc = !state.wifiSortAsc;
+      else { state.wifiSortKey = k; state.wifiSortAsc = k !== 'rssiDbm' && k !== 'signalPct'; }
+      renderWiFiTable();
+    });
+  });
+
   el('toolConflictBtn')?.addEventListener('click', () => runConflictCheck());
   el('toolConflictWinBtn')?.addEventListener('click', async () => {
     el('toolConflictOut').textContent = 'Querying Windows System Event Log (Event ID 4199)…';

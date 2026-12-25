@@ -70,6 +70,10 @@ export function ExportJSON() {
   return window['go']['main']['App']['ExportJSON']();
 }
 
+export function ExportWiFiCSV() {
+  return window['go']['main']['App']['ExportWiFiCSV']();
+}
+
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
@@ -118,6 +122,10 @@ export function GetVersion() {
   return window['go']['main']['App']['GetVersion']();
 }
 
+export function GetWiFiRoamingLog() {
+  return window['go']['main']['App']['GetWiFiRoamingLog']();
+}
+
 export function ImportBackup() {
   return window['go']['main']['App']['ImportBackup']();
 }
@@ -140,6 +148,10 @@ export function LookupMAC(arg1) {
 
 export function OpenDataFolder() {
   return window['go']['main']['App']['OpenDataFolder']();
+}
+
+export function OpenLocationSettings() {
+  return window['go']['main']['App']['OpenLocationSettings']();
 }
 
 export function OpenRDP(arg1) {
@@ -196,6 +208,10 @@ export function SaveProfile(arg1) {
 
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
+}
+
+export function ScanWiFi(arg1) {
+  return window['go']['main']['App']['ScanWiFi'](arg1);
 }
 
 export function SetFingerprintAutoMatch(arg1) {

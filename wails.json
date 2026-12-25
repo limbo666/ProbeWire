@@ -11,7 +11,7 @@
   },
   "info": {
     "productName": "ProbeWire",
-    "productVersion": "0.4.0",
+    "productVersion": "0.5.0",
     "copyright": "Copyright 2026 Nikos Georgousis — Hand Water Pump",
     "comments": "Fast LAN & WLAN discovery utility for Windows"
   }

@@ -2,6 +2,27 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [0.5.0] - 2026-12-25
+### Added
+- **Native Windows WLAN Analyzer** (`internal/discovery/wlan`, **OPERATE → Wi-Fi**, CLI `wifi`):
+  - Direct `wlanapi.dll` integration (zero drivers): enumerates Wi-Fi adapters, active connection health (SSID, BSSID, vendor, band, channel, width, RSSI dBm, signal %, Rx/Tx Mbps, security), and full nearby BSS list.
+  - Raw **802.11 Information Element parser** (`ie_parse.go`): extracts channel width (`20/40/80/160/320 MHz`), Wi-Fi generation (`Wi-Fi 4 / 5 / 6 / 6E / 7`), WPA2/WPA3/Enterprise security, and BSS Load (`stationCount` & `channelUtilPct`).
+  - **Channel Congestion & Best-Channel Advisor** across **2.4 / 5 / 6 GHz** (accounts for 2.4 GHz channel overlap & signal weighting).
+  - **Auto-Refresh**, live **RSSI sparkline**, **Roaming Log** (BSSID switches), **CSV export**, and a calm, transparent **Windows 11 Location privacy notice** explaining *why* Windows gates BSSID scans (100% local, zero GPS, LAN tools unaffected) with one-click **`Open Location Settings`** (`ms-settings:privacy-location`).
+  - **CLI commands:** `probewire-cli wifi [scan|status|channels] [--active=true] [--band 2.4|5|6] [--format table|json]`.
+- **Top-Down Navigation & Shaded Control Groups**:
+  - Restructured header into **Global → Context → Content** (`PW ProbeWire` + `Monitor` / `Wi-Fi` / `Events` / `Tools` + global `Diag` / `Options…` / `Light` / `About`).
+  - Moved LAN controls directly inside **Monitor**, grouped into subtle shaded **`TARGET`**, **`SCAN`** (`Depth` + `Scan` + `Watch` + `Export`), and **`SITE`** (`Default (Temp)`) islands; added a pulsing live Watch dot on the `Monitor` tab when running in the background.
+- **Inline `?` Help Popovers**: reusable click-to-open `?` explanation popovers beside `TARGET`, `Depth` (Quick/Standard/Deep/Custom table), `Scan / Watch`, `SITE`, `Group by Color`, Wi-Fi `Auto`, `Channel Congestion`, and `IP Conflict Detector`.
+- **Double-Click IP → Default Browser**: opens the host's most probable web admin port (`8006`, `8123`, `5001`, `5000`, `8443`, `9443`, `8080`, `8081`, `8000`, `3000`, `81`, `80`, `443`).
+
+### Fixed
+- **Full Wi-Fi radio sweep completion** (`wlan_windows.go`): listens for Windows' `wlan_notification_acm_scan_complete` notification (up to 4.5s) instead of a fixed 1.1s sleep, fixing partial mid-sweep BSS lists on Realtek/Intel adapters.
+- **Accurate 2.4 GHz channel width** (`ie_parse.go`): reads operating width from Operation IEs (`61`, `192`, `255/106`) rather than capability flags, clamps `2.4 GHz` max width to `40 MHz`, and keeps an isolated connected AP recommended on standard channels.
+- **Eliminated flashing console windows** (`internal/executil`): added `HideWindow: true` + `CREATE_NO_WINDOW` to background `netsh`, `wevtutil`, `ipconfig`, and `cmd /c start` calls.
+- **OUI double-count fix** (`internal/fingerprint/oui.go`): `OUICount()` counts unique keys across embedded + custom overlays (`59,220` instead of `118,440`).
+- **Build scripts & single `dist\` output**: added `$LASTEXITCODE` checks in `scripts/build-cli.ps1` and `scripts/build-gui.ps1`, removed stale `build\bin\probewire.exe` staging output, updated CLI usage header to `v0.5.0`, and fixed `.ch-bar-row` label wrapping (`Ch 11 ★`).
+
 ## [0.4.0] - 2026-12-25
 ### Added
 - **New spotless blue/white `PW` logo** across the entire app (dedicated dark-mode and light-mode transparent marks preserving the blue `P`, plus `assets/logo.png`, `build/appicon.png`, and multi-res `build/windows/icon.ico`).

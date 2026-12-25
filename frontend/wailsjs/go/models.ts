@@ -926,3 +926,266 @@ export namespace netfp {
 
 }
 
+export namespace wlan {
+	
+	export class AccessPoint {
+	    ssid: string;
+	    hidden: boolean;
+	    bssid: string;
+	    vendor: string;
+	    rssiDbm: number;
+	    signalPct: number;
+	    freqMHz: number;
+	    band: string;
+	    channel: number;
+	    widthMHz: number;
+	    phyType: string;
+	    wifiGen: string;
+	    security: string;
+	    stationCount?: number;
+	    channelUtilPct?: number;
+	    hasBssLoad?: boolean;
+	    isConnected?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AccessPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ssid = source["ssid"];
+	        this.hidden = source["hidden"];
+	        this.bssid = source["bssid"];
+	        this.vendor = source["vendor"];
+	        this.rssiDbm = source["rssiDbm"];
+	        this.signalPct = source["signalPct"];
+	        this.freqMHz = source["freqMHz"];
+	        this.band = source["band"];
+	        this.channel = source["channel"];
+	        this.widthMHz = source["widthMHz"];
+	        this.phyType = source["phyType"];
+	        this.wifiGen = source["wifiGen"];
+	        this.security = source["security"];
+	        this.stationCount = source["stationCount"];
+	        this.channelUtilPct = source["channelUtilPct"];
+	        this.hasBssLoad = source["hasBssLoad"];
+	        this.isConnected = source["isConnected"];
+	    }
+	}
+	export class ChannelStat {
+	    band: string;
+	    channel: number;
+	    centerFreqMHz: number;
+	    apCount: number;
+	    overlapCount: number;
+	    strongestRssi: number;
+	    avgUtilPct: number;
+	    congestionScore: number;
+	    recommended: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChannelStat(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.band = source["band"];
+	        this.channel = source["channel"];
+	        this.centerFreqMHz = source["centerFreqMHz"];
+	        this.apCount = source["apCount"];
+	        this.overlapCount = source["overlapCount"];
+	        this.strongestRssi = source["strongestRssi"];
+	        this.avgUtilPct = source["avgUtilPct"];
+	        this.congestionScore = source["congestionScore"];
+	        this.recommended = source["recommended"];
+	    }
+	}
+	export class BandSummary {
+	    band: string;
+	    apCount: number;
+	    recommendedChannel: number;
+	    channels: ChannelStat[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BandSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.band = source["band"];
+	        this.apCount = source["apCount"];
+	        this.recommendedChannel = source["recommendedChannel"];
+	        this.channels = this.convertValues(source["channels"], ChannelStat);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class RoamingEvent {
+	    // Go type: time
+	    timestamp: any;
+	    ssid: string;
+	    fromBssid: string;
+	    toBssid: string;
+	    fromChannel: number;
+	    toChannel: number;
+	    rssiDbm: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RoamingEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timestamp = this.convertValues(source["timestamp"], null);
+	        this.ssid = source["ssid"];
+	        this.fromBssid = source["fromBssid"];
+	        this.toBssid = source["toBssid"];
+	        this.fromChannel = source["fromChannel"];
+	        this.toChannel = source["toChannel"];
+	        this.rssiDbm = source["rssiDbm"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class WLANConnection {
+	    interfaceDesc: string;
+	    ssid: string;
+	    bssid: string;
+	    vendor: string;
+	    channel: number;
+	    freqMHz: number;
+	    band: string;
+	    widthMHz: number;
+	    rssiDbm: number;
+	    signalPct: number;
+	    rxRateMbps: number;
+	    txRateMbps: number;
+	    phyType: string;
+	    wifiGen: string;
+	    security: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WLANConnection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.interfaceDesc = source["interfaceDesc"];
+	        this.ssid = source["ssid"];
+	        this.bssid = source["bssid"];
+	        this.vendor = source["vendor"];
+	        this.channel = source["channel"];
+	        this.freqMHz = source["freqMHz"];
+	        this.band = source["band"];
+	        this.widthMHz = source["widthMHz"];
+	        this.rssiDbm = source["rssiDbm"];
+	        this.signalPct = source["signalPct"];
+	        this.rxRateMbps = source["rxRateMbps"];
+	        this.txRateMbps = source["txRateMbps"];
+	        this.phyType = source["phyType"];
+	        this.wifiGen = source["wifiGen"];
+	        this.security = source["security"];
+	    }
+	}
+	export class WLANInterface {
+	    guid: string;
+	    description: string;
+	    state: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new WLANInterface(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.guid = source["guid"];
+	        this.description = source["description"];
+	        this.state = source["state"];
+	    }
+	}
+	export class ScanReport {
+	    // Go type: time
+	    timestamp: any;
+	    interfaces: WLANInterface[];
+	    activeInterface: string;
+	    connection?: WLANConnection;
+	    accessPoints: AccessPoint[];
+	    bands: BandSummary[];
+	    permissionDenied?: boolean;
+	    permissionMessage?: string;
+	    errorMessage?: string;
+	    durationMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScanReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timestamp = this.convertValues(source["timestamp"], null);
+	        this.interfaces = this.convertValues(source["interfaces"], WLANInterface);
+	        this.activeInterface = source["activeInterface"];
+	        this.connection = this.convertValues(source["connection"], WLANConnection);
+	        this.accessPoints = this.convertValues(source["accessPoints"], AccessPoint);
+	        this.bands = this.convertValues(source["bands"], BandSummary);
+	        this.permissionDenied = source["permissionDenied"];
+	        this.permissionMessage = source["permissionMessage"];
+	        this.errorMessage = source["errorMessage"];
+	        this.durationMs = source["durationMs"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+
+}
+

@@ -8,16 +8,97 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Level 0: Responsive Command Bar -->
-    <header class="command-bar">
-      <div class="cmd-row cmd-brand-actions">
-        <div class="title-mark" title="ProbeWire — Fast LAN & WLAN Discovery Utility">
-          <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
-          <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">0.4.0</span>
+    <!-- Global Application Header: Brand + Primary Navigation + Global Actions -->
+    <header class="app-header">
+      <div class="title-mark" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
+        <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
+        <span class="app-title">ProbeWire</span>
+        <span id="versionLabel" class="app-ver">0.5.0</span>
+      </div>
+
+      <nav class="tab-strip" role="tablist" aria-label="Primary navigation">
+        <button class="tab active" data-tab="monitor" title="LAN Monitor: subnet discovery, Watch mode, color groups, baseline lock &amp; host inspector">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="1.5" y="2.5" width="13" height="9.5" rx="1.2" />
+            <path d="M5 14h6M8 12v2M4 7.5h2l1.2-2.2 1.8 4.2 1.1-2H12" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span id="monLiveDot" class="tab-live-dot hidden" title="Continuous Watch Mode is active"></span>
+          <span>Monitor</span>
+          <span id="tabHostCount" class="tab-count">0</span>
+        </button>
+
+        <button class="tab" data-tab="wifi" title="Wi-Fi Analyzer: nearby APs, RSSI dBm, 2.4/5/6 GHz channels, congestion chart, best-channel advisor &amp; roaming log">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M2 6.2a9 9 0 0 1 12 0M4.5 8.8a5.5 5.5 0 0 1 7 0M7 11.4a2.2 2.2 0 0 1 2 0" />
+            <circle cx="8" cy="13.4" r="0.9" fill="currentColor" stroke="none" />
+          </svg>
+          <span>Wi-Fi</span>
+          <span id="tabWifiCount" class="tab-count">0</span>
+        </button>
+
+        <button class="tab" data-tab="events" title="Events: chronological log of new, offline, IP/MAC-changed, and port-changed devices">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5" stroke-linecap="round" />
+            <circle cx="13" cy="8" r="1.4" fill="currentColor" stroke="none" />
+          </svg>
+          <span>Events</span>
+          <span id="tabEventBadge" class="tab-badge hidden">0</span>
+        </button>
+
+        <div class="nav-divider"></div>
+
+        <button class="tab" data-tab="tools" title="Utilities: Ping, Wake-on-LAN, offline IEEE OUI lookup, Subnet Calculator &amp; IP Conflict Detector">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M10.8 2.2a3.2 3.2 0 0 0-3.7 4.2L2.6 10.9a1.4 1.4 0 0 0 2 2l4.5-4.5a3.2 3.2 0 0 0 4.2-3.7l-1.9 1.9-1.5-1.5 1.9-1.9z" stroke-linejoin="round" />
+          </svg>
+          <span>Tools</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button id="openDiagBtn" class="btn btn-sm" title="Open Host Diagnostic window (continuous GUI ping, ARP &amp; TCP test for any IP — even offline hosts)">Diag</button>
+        <button id="openOptionsBtn" class="btn btn-sm" title="Open Program Options &amp; Network Profiles (Ctrl+,)">Options…</button>
+        <button id="themeToggleBtn" class="btn btn-sm" title="Switch between Neutral Dark and Neutral Light themes">Light</button>
+        <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="8" r="6" />
+            <path d="M8 7.2v3.6M8 4.8h.01" stroke-linecap="round" />
+          </svg>
+          <span>About</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- LEVEL 1A: MONITOR (LAN OPERATIONS — controls grouped by similarity with subtle shading!) -->
+    <section id="view-monitor" class="view active">
+      <div class="monitor-toolbar">
+        <div class="tb-group" title="Where to scan">
+          <span class="tb-tag">TARGET</span>
+          <label class="inline-field adapter-field" title="Local network interface used to auto-fill subnet CIDR and gateway">
+            <span>Adapter</span>
+            <select id="adapterSelect"></select>
+          </label>
+          <label class="inline-field target-field" title="Scan target: IPv4 CIDR, range, or comma-separated list (max /16)">
+            <span>Targets</span>
+            <input id="targetsInput" type="text" placeholder="192.168.1.0/24 or 192.168.1.1-50" spellcheck="false" />
+          </label>
+          <button id="refreshAdaptersBtn" class="btn btn-icon" title="Re-detect active network adapters and IP addresses">&#x21bb;</button>
+          <button type="button" class="help-q" data-help="targets" aria-label="Help: Target Syntax">?</button>
         </div>
 
-        <div class="cmd-right-actions">
+        <div class="tb-group" title="How deeply to scan &amp; run controls">
+          <span class="tb-tag">SCAN</span>
+          <label class="inline-field profile-field" title="Scan intensity &amp; protocol preset — click ? for full comparison">
+            <span>Depth</span>
+            <select id="profileSelect">
+              <option value="quick">Quick</option>
+              <option value="standard" selected>Standard</option>
+              <option value="deep">Deep</option>
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+          <button type="button" class="help-q" data-help="profile" aria-label="Help: Scan Depth Presets">?</button>
+
           <button id="scanBtn" class="btn btn-primary" title="Run a single two-phase scan across the target range">Scan</button>
 
           <div class="watch-group" title="Continuous timed monitoring: repeats scans automatically and tracks new, lost, or changed devices">
@@ -31,10 +112,9 @@
               <option value="600">10m</option>
             </select>
           </div>
+          <button type="button" class="help-q" data-help="scan-watch" aria-label="Help: Scan and Watch Mode">?</button>
 
           <button id="stopBtn" class="btn btn-danger hidden" title="Cancel active scan or stop Watch Mode">Stop</button>
-          <button id="openDiagBtn" class="btn" title="Open Host Diagnostic window (continuous GUI ping, ARP & TCP test for any IP — even offline hosts)">Diag</button>
-          <button id="openOptionsBtn" class="btn" title="Open Program Options & Network Profiles (Ctrl+,)">Options…</button>
 
           <div class="export-menu">
             <button id="exportBtn" class="btn" disabled title="Export discovered hosts to CSV or JSON">Export ▾</button>
@@ -43,93 +123,23 @@
               <button id="exportJsonBtn" class="dropdown-item">Export Hosts JSON…</button>
             </div>
           </div>
+        </div>
 
-          <button id="themeToggleBtn" class="btn" title="Switch between Neutral Dark and Neutral Light themes">Light</button>
+        <div class="tb-group tb-group-site" title="Optional saved site workspace (keeps aliases, colors &amp; baselines separate per location)">
+          <span class="tb-tag">SITE</span>
+          <select id="netProfileSelect" title="Saved Site Workspace: Default (Temp) is for one-off scans. Create named sites (Home, Office) in Options → Network Profiles"></select>
+          <button type="button" class="help-q" data-help="network" aria-label="Help: Saved Sites">?</button>
         </div>
       </div>
 
-      <div class="cmd-row cmd-targets">
-        <label class="inline-field netprofile-field" title="Network Profile: isolates saved aliases, color tags, baselines & settings per site (Home, Office, Default)">
-          <span>Network</span>
-          <select id="netProfileSelect"></select>
-        </label>
-
-        <label class="inline-field adapter-field" title="Local network interface used to auto-fill subnet CIDR and gateway">
-          <span>Adapter</span>
-          <select id="adapterSelect"></select>
-        </label>
-
-        <label class="inline-field target-field" title="Scan target: IPv4 CIDR (192.168.1.0/24), range (192.168.1.1-50), or comma-separated list (max /16)">
-          <span>Targets</span>
-          <input id="targetsInput" type="text" placeholder="192.168.1.0/24 or 192.168.1.1-50" spellcheck="false" />
-        </label>
-
-        <button id="refreshAdaptersBtn" class="btn btn-icon" title="Re-detect active network adapters and IP addresses">&#x21bb;</button>
-
-        <label class="inline-field profile-field" title="Quick: fast ICMP+ARP (~4s) • Standard: balanced + retries + banners (~15s) • Deep: full SendARP + Top 50 ports + 2 retries">
-          <span>Profile</span>
-          <select id="profileSelect">
-            <option value="quick">Quick</option>
-            <option value="standard" selected>Standard</option>
-            <option value="deep">Deep</option>
-            <option value="custom">Custom</option>
-          </select>
-        </label>
-      </div>
-    </header>
-
-    <!-- Prominent Leveled Main Menu -->
-    <nav class="tab-strip" role="tablist" aria-label="Primary navigation">
-      <div class="nav-group" title="Daily live network operations and change monitoring">
-        <span class="nav-level">OPERATE</span>
-        <button class="tab active" data-tab="monitor" title="Monitor: Live LAN host table, Watch mode status, color groups, baseline lock, and host inspector">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="1.5" y="2.5" width="13" height="9.5" rx="1.2" />
-            <path d="M5 14h6M8 12v2M4 7.5h2l1.2-2.2 1.8 4.2 1.1-2H12" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span>Monitor</span>
-          <span id="tabHostCount" class="tab-count">0</span>
-        </button>
-        <button class="tab" data-tab="events" title="Events: Chronological log of new, offline, IP/MAC-changed, and port-changed devices">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5" stroke-linecap="round" />
-            <circle cx="13" cy="8" r="1.4" fill="currentColor" stroke="none" />
-          </svg>
-          <span>Events</span>
-          <span id="tabEventBadge" class="tab-badge hidden">0</span>
-        </button>
-      </div>
-      <div class="nav-divider"></div>
-      <div class="nav-group" title="Standalone on-demand diagnostic and network tools">
-        <span class="nav-level">UTILITIES</span>
-        <button class="tab" data-tab="tools" title="Tools: Ping latency check, Wake-on-LAN sender, offline IEEE OUI lookup, and IPv4 subnet calculator">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M10.8 2.2a3.2 3.2 0 0 0-3.7 4.2L2.6 10.9a1.4 1.4 0 0 0 2 2l4.5-4.5a3.2 3.2 0 0 0 4.2-3.7l-1.9 1.9-1.5-1.5 1.9-1.9z" stroke-linejoin="round" />
-          </svg>
-          <span>Tools</span>
-        </button>
-      </div>
-      <div class="nav-divider nav-spacer"></div>
-      <div class="nav-group">
-        <button class="tab" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
-          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <circle cx="8" cy="8" r="6" />
-            <path d="M8 7.2v3.6M8 4.8h.01" stroke-linecap="round" />
-          </svg>
-          <span>About</span>
-        </button>
-      </div>
-    </nav>
-
-    <!-- LEVEL 1A: MONITOR (LIVE OPERATIONS) -->
-    <section id="view-monitor" class="view active">
       <div class="filter-bar">
-        <input id="searchInput" class="search-input" type="text" placeholder="Search IP, alias, hostname, MAC, vendor, title, port…" />
+        <div class="fb-group fb-group-search">
+          <input id="searchInput" class="search-input" type="text" placeholder="Search IP, alias, hostname, MAC, vendor, title, port…" />
 
-        <div class="filter-popover-wrap">
-          <button id="filtersBtn" class="btn btn-sm" title="Multi-select filter list: choose exactly which Vendors, States, Types, Names, and Colors to display">
-            Filters <span id="activeFilterCount" class="filter-count hidden">0</span> ▾
-          </button>
+          <div class="filter-popover-wrap">
+            <button id="filtersBtn" class="btn btn-sm" title="Multi-select filter list: choose exactly which Vendors, States, Types, Names, and Colors to display">
+              Filters <span id="activeFilterCount" class="filter-count hidden">0</span> ▾
+            </button>
           <div id="filtersPanel" class="filters-panel hidden" role="dialog" aria-label="Filter hosts">
             <div class="fp-header">
               <strong>Display Filters</strong>
@@ -169,13 +179,20 @@
               </div>
             </div>
           </div>
+          </div>
         </div>
 
         <button id="clearFiltersQuickBtn" class="btn btn-sm hidden" title="Clear all active filters">Reset Filters</button>
-        <label class="check-inline" title="Group rows together by their assigned color tag (then sorted by IP)"><input id="groupByColorChk" type="checkbox" /> Group by Color</label>
 
-        <button id="baselineBtn" class="btn btn-sm" title="Lock currently online hosts as the reference baseline">Set Baseline</button>
-        <button id="stateHelpBtn" class="btn btn-icon btn-sm" title="Explain monitor states">?</button>
+        <div class="fb-group" title="Visual organization">
+          <label class="check-inline" title="Group rows together by their assigned color tag (then sorted by IP)"><input id="groupByColorChk" type="checkbox" /> Group by Color</label>
+          <button type="button" class="help-q" data-help="color-group" aria-label="Help: Color Grouping and Type Overrides">?</button>
+        </div>
+
+        <div class="fb-group" title="Change tracking reference">
+          <button id="baselineBtn" class="btn btn-sm" title="Lock currently online hosts as the reference baseline">Set Baseline</button>
+          <button id="stateHelpBtn" class="btn btn-icon btn-sm" title="Explain monitor states">?</button>
+        </div>
 
         <div class="summary-inline mono" id="summaryInline">0 online · 0 ports · —</div>
       </div>
@@ -283,7 +300,115 @@
       </div>
     </section>
 
-    <!-- LEVEL 1B: EVENTS -->
+    <!-- LEVEL 1B: WI-FI ANALYZER (NATIVE WLANAPI.DLL) -->
+    <section id="view-wifi" class="view">
+      <div class="filter-bar">
+        <button id="wifiScanBtn" class="btn btn-primary btn-sm" title="Trigger a fresh native Windows WLAN scan (wlanapi.dll)">Scan Wi-Fi</button>
+        <label class="inline-field" title="Auto-refresh Wi-Fi survey & track live RSSI / roaming">
+          <span>Auto</span>
+          <select id="wifiAutoSelect">
+            <option value="0" selected>Off</option>
+            <option value="5">5s</option>
+            <option value="10">10s</option>
+            <option value="30">30s</option>
+          </select>
+        </label>
+        <button type="button" class="help-q" data-help="wifi-scan" aria-label="Help: Wi-Fi Scanning &amp; Privacy">?</button>
+        <label class="inline-field">
+          <span>Band</span>
+          <select id="wifiBandSelect">
+            <option value="">All bands</option>
+            <option value="2.4 GHz">2.4 GHz</option>
+            <option value="5 GHz">5 GHz</option>
+            <option value="6 GHz">6 GHz</option>
+          </select>
+        </label>
+        <input id="wifiSearchInput" class="search-input" type="text" placeholder="Filter SSID, BSSID, vendor, security…" />
+        <button id="wifiExportBtn" class="btn btn-sm" disabled>Export CSV</button>
+        <div id="wifiSummaryInline" class="summary-inline mono">Click Scan Wi-Fi</div>
+      </div>
+
+      <!-- Fixed Active Link Health Strip -->
+      <div id="wifiConnStrip" class="ops-strip">
+        <div class="ops-view">
+          <span id="wifiConnTag" class="mon-tag">WIFI</span>
+          <span id="wifiConnText" class="mon-info">No scan run yet</span>
+          <svg id="wifiRssiSpark" class="wifi-rssi-spark" viewBox="0 0 120 20" preserveAspectRatio="none"></svg>
+          <span id="wifiBestCh" class="mon-countdown mono"></span>
+        </div>
+      </div>
+
+      <!-- Calm, transparent privacy explanation (shown when Windows 11 Location access is off) -->
+      <div id="wifiPermBanner" class="wifi-perm-banner hidden" role="status">
+        <div class="wifi-perm-head">
+          <div class="wifi-perm-title">
+            <span class="info-badge">i</span>
+            <strong>Windows Location access is off — Wi-Fi scanning is paused</strong>
+          </div>
+          <div class="wifi-perm-actions">
+            <button id="wifiOpenLocBtn" class="btn btn-primary btn-sm">Open Location Settings</button>
+            <button id="wifiRetryBtn" class="btn btn-sm">Retry Scan</button>
+            <button id="wifiBackLanBtn" class="btn btn-sm" title="Switch back to LAN Monitor (needs no Location access)">Back to Monitor</button>
+          </div>
+        </div>
+        <div class="wifi-perm-grid">
+          <div class="wifi-perm-col">
+            <div class="wifi-perm-label">Why Windows asks for this</div>
+            <p>Nearby router MAC addresses (<strong>BSSIDs</strong>) + signal strength can pinpoint a physical address using public lookup databases. Because of that, <strong>Windows 11 (24H2+)</strong> blocks <code>wlanapi.dll</code> — and even <code>netsh wlan</code> — unless desktop Location access is enabled. Running as Administrator does not change this.</p>
+          </div>
+          <div class="wifi-perm-col">
+            <div class="wifi-perm-label">What ProbeWire actually does</div>
+            <p>Reads local radio metadata only (SSID, BSSID, channel, width, RSSI, security) to draw your survey &amp; congestion chart. <strong>No GPS is used, no location is calculated, and no data leaves your PC.</strong></p>
+          </div>
+          <div class="wifi-perm-col">
+            <div class="wifi-perm-label">Your choice</div>
+            <p>Enable <em>Location services → Let desktop apps access your location</em> only while surveying Wi-Fi, then turn it back off anytime. <strong>LAN Monitor, Watch, Events, Diag, Conflict &amp; Tools never need it.</strong></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="split-workspace wifi-workspace">
+        <div class="grid-pane">
+          <table class="data-grid">
+            <thead>
+              <tr>
+                <th data-wsort="ssid" class="wsortable">SSID</th>
+                <th data-wsort="bssid" class="wsortable">BSSID</th>
+                <th data-wsort="vendor" class="wsortable">Vendor</th>
+                <th data-wsort="band" class="wsortable">Band</th>
+                <th data-wsort="channel" class="wsortable col-num">Ch</th>
+                <th data-wsort="widthMHz" class="wsortable col-num">Width</th>
+                <th data-wsort="rssiDbm" class="wsortable col-num">RSSI</th>
+                <th data-wsort="signalPct" class="wsortable col-num">Signal</th>
+                <th data-wsort="wifiGen" class="wsortable">Gen</th>
+                <th data-wsort="security" class="wsortable">Security</th>
+                <th class="col-num" title="From AP BSS Load IE (tag 11), when broadcast">Util%</th>
+              </tr>
+            </thead>
+            <tbody id="wifiTableBody"></tbody>
+          </table>
+          <div id="wifiEmptyState" class="empty-state">
+            Click <strong>Scan Wi-Fi</strong> to inspect nearby access points, channels, widths, and congestion.
+          </div>
+        </div>
+
+        <aside class="wifi-side">
+          <div class="wifi-side-head wifi-side-head-row">
+            <span>Channel Congestion &amp; Best Channel</span>
+            <button type="button" class="help-q" data-help="wifi-channels" aria-label="Help: Channel Congestion Scoring">?</button>
+          </div>
+          <div id="wifiChannelsWrap" class="wifi-channels-wrap">
+            <div class="tag-muted" style="padding:10px">Run a Wi-Fi scan to see channel overlap &amp; recommendations.</div>
+          </div>
+          <div class="wifi-side-head" style="border-top:1px solid var(--border)">Roaming Log (BSSID Switches)</div>
+          <div id="wifiRoamingWrap" class="wifi-roaming-wrap mono">
+            <div class="tag-muted" style="padding:8px">No roaming switches recorded.</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- LEVEL 1C: EVENTS -->
     <section id="view-events" class="view">
       <div class="filter-bar">
         <input id="evSearchInput" class="search-input" type="text" placeholder="Filter events by IP, MAC, name, details…" />
@@ -379,7 +504,7 @@
         </fieldset>
 
         <fieldset class="group-box tool-span-2">
-          <legend>IP Conflict Detector &amp; Safe Remediation</legend>
+          <legend>IP Conflict Detector &amp; Safe Remediation <button type="button" class="help-q" data-help="conflict" aria-label="Help: IP Conflict Detection">?</button></legend>
           <p class="help-text">Runs multi-sample active SendARP + ICMP TTL checks to detect two devices fighting for one IPv4 address (no packet spoofing). Also checks Windows Event Log ID 4199 and offers safe remediation.</p>
           <div class="form-cols-3">
             <div class="form-row"><label for="toolConflictIP">Target IPv4</label><input id="toolConflictIP" type="text" placeholder="192.168.1.64" spellcheck="false" /></div>
@@ -406,14 +531,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v0.4.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v0.5.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">0.4.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">0.5.0</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -446,7 +571,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v0.4.0</span>
+        <span id="statusVer">v0.5.0</span>
       </div>
     </footer>
   </div>
@@ -456,6 +581,15 @@
 
   <!-- Inline Device Type Picker Popover (supports presets + custom type!) -->
   <div id="typePicker" class="type-picker hidden" role="menu" aria-label="Set device type"></div>
+
+  <!-- Shared Context-Sensitive Help Popover (triggered by ? buttons) -->
+  <div id="helpPopover" class="help-popover hidden" role="dialog" aria-label="Control explanation">
+    <div class="hp-head">
+      <strong id="hpTitle">Help</strong>
+      <button id="hpCloseBtn" type="button" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+    </div>
+    <div id="hpBody" class="hp-body"></div>
+  </div>
 
   <!-- Right-Click Context Menu -->
   <div id="ctxMenu" class="ctx-menu hidden">

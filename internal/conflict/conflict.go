@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/probewire/probewire/internal/discovery/lan"
+	"github.com/probewire/probewire/internal/executil"
 	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/netinfo"
 )
@@ -184,8 +185,8 @@ func CheckIP(ctx context.Context, ipStr string, samples int) (Report, error) {
 func CheckWindowsEvent4199(ctx context.Context) (string, error) {
 	cCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cCtx, "wevtutil", "qe", "System",
-		"/q:*[System[(EventID=4199)]]", "/c:5", "/rd:true", "/f:text")
+	cmd := executil.HideWindow(exec.CommandContext(cCtx, "wevtutil", "qe", "System",
+		"/q:*[System[(EventID=4199)]]", "/c:5", "/rd:true", "/f:text"))
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {

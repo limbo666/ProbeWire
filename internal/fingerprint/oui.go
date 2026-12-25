@@ -115,12 +115,29 @@ func parseTSV(r io.Reader, isCustom bool) int {
 	return loaded
 }
 
-// OUICount returns total loaded vendor prefix entries (embedded + custom).
+// OUICount returns total unique loaded vendor prefix entries (embedded + custom overlay).
 func OUICount() int {
 	initOUI()
 	ouiMu.RLock()
 	defer ouiMu.RUnlock()
-	return len(ouiExact6) + len(ouiExact7) + len(ouiExact9) + len(customOUIs)
+	total := len(ouiExact6) + len(ouiExact7) + len(ouiExact9)
+	for key := range customOUIs {
+		switch len(key) {
+		case 9:
+			if _, exists := ouiExact9[key]; !exists {
+				total++
+			}
+		case 7:
+			if _, exists := ouiExact7[key]; !exists {
+				total++
+			}
+		case 6:
+			if _, exists := ouiExact6[key]; !exists {
+				total++
+			}
+		}
+	}
+	return total
 }
 
 // LoadOUIFile overlays an external IEEE oui.txt, Wireshark manuf, or TSV file.

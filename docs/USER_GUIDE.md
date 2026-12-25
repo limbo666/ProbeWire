@@ -7,30 +7,31 @@ Welcome to **ProbeWire** — a fast, zero-driver LAN discovery, continuous monit
 ## Table of Contents
 1. [Interface Overview](#interface-overview)
 2. [Scanning Your Network](#scanning-your-network)
-3. [Continuous Watch Mode & Change Events](#continuous-watch-mode--change-events)
-4. [Host Diagnostic Window (GUI Ping / ARP / TCP)](#host-diagnostic-window-gui-ping--arp--tcp)
-5. [Organizing Devices: Colors, Aliases & Manual Types](#organizing-devices-colors-aliases--manual-types)
-6. [Network Profiles & Cross-Run Persistence](#network-profiles--cross-run-persistence)
-7. [Program Options (`Ctrl+,`)](#program-options-ctrl)
-8. [Keyboard Shortcuts & Tips](#keyboard-shortcuts--tips)
-9. [Troubleshooting](#troubleshooting)
+3. [Wi-Fi Analyzer (`wlanapi.dll`)](#wi-fi-analyzer-wlanapidll)
+4. [Continuous Watch Mode & Change Events](#continuous-watch-mode--change-events)
+5. [Host Diagnostic Window (GUI Ping / ARP / TCP)](#host-diagnostic-window-gui-ping--arp--tcp)
+6. [Organizing Devices: Colors, Aliases & Manual Types](#organizing-devices-colors-aliases--manual-types)
+7. [Network Profiles & Cross-Run Persistence](#network-profiles--cross-run-persistence)
+8. [Program Options (`Ctrl+,`)](#program-options-ctrl)
+9. [Keyboard Shortcuts & Tips](#keyboard-shortcuts--tips)
+10. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Interface Overview
 
-ProbeWire uses a leveled navigation bar so every feature sits in a predictable place:
+ProbeWire uses a top-down **Global → Context → Content** layout so every control sits directly inside the view it belongs to:
 
-- **OPERATE**
-  - **Monitor** — live device table, Watch status strip, Host Inspector (`Overview`, `Services`, `Ports`, `Notes`)
-  - **Events** — chronological log of joins, drops, IP/MAC changes, and port diffs (with unread counter badge)
-- **UTILITIES**
-  - **Tools** — standalone Ping, Wake-on-LAN, offline IEEE MAC/OUI Lookup, and IPv4 Subnet Calculator
-- **About** — version, creator (**Nikos Georgousis — Hand Water Pump**), GitHub link, and Apache 2.0 license
+- **Top Header Bar (always visible):**
+  - **Brand** (`PW ProbeWire`)
+  - **Primary Views:** **Monitor** *(shows a live pulsing green dot when Watch Mode runs in the background)* · **Wi-Fi** · **Events** · **Tools**
+  - **Global Actions (right):** **Diag** (host reliability window), **Options…** (`Ctrl+,`), **Light / Dark**, and **About**
+- **Contextual Toolbars (inside each view):**
+  - **Monitor** holds LAN-specific controls (`Network` profile, `Adapter`, `Targets`, `Profile`, **Scan**, **Watch**, **Export ▾**), filters, and the fixed-height Operations Strip.
+  - **Wi-Fi** holds Wi-Fi-specific controls (**Scan Wi-Fi**, `Auto`, `Band`, search, **Export CSV**).
+  - **Events** holds event filters, Mark Read, Clear, and CSV/JSON export.
 
-Click **Options…** (or press **`Ctrl+,`**) in the top command bar to open the full two-pane **Options** window.
-
-At full HD (`≥ 1180 px`), the Host Inspector docks on the right. On half-screen windows (`< 1080 px`), it automatically docks at the bottom and the command bar wraps into two clean rows so no controls are cut off.
+At full HD (`≥ 1080 px`), the Host Inspector docks on the right. On half-screen windows (`< 1080 px`), it docks at the bottom and the header and toolbars wrap cleanly so no controls are cut off.
 
 ---
 
@@ -51,6 +52,31 @@ At full HD (`≥ 1180 px`), the Host Inspector docks on the right. On half-scree
 5. Click **Scan**. Hosts appear live during Phase 1 (`probing…`) and enrich cleanly in place during Phase 2.
 
 > **Tip:** The fixed-height Operations Strip never shifts the table vertically when a scan starts or stops.
+
+---
+
+## Wi-Fi Analyzer (`wlanapi.dll`)
+
+Open **Wi-Fi** under **OPERATE** to survey nearby wireless access points using the native Windows WLAN API (no extra drivers required):
+
+1. Click **Scan** (or toggle **Auto** refresh) to trigger an active radio scan and read the BSS list.
+2. Review the fixed **Active Link Health** strip at the top: current SSID/BSSID, band & channel width, RSSI (dBm & %), Rx/Tx link rate, Wi-Fi generation (`4 / 5 / 6 / 6E / 7`), security, and live **RSSI sparkline**.
+3. Filter the sortable AP table by **Band** (`All`, `2.4 GHz`, `5 GHz`, `6 GHz`) or text search. Each BSSID resolves against the embedded IEEE OUI vendor database.
+4. Check the **Channel Congestion** panel on the right for per-channel AP count, 2.4 GHz overlap weighting, BSS Load utilization %, and the highlighted **`BEST: CH X`** recommendation.
+5. Watch the **Roaming Log** for timestamped BSSID switches when moving between access points.
+6. Click **Export CSV** to save the current Wi-Fi survey.
+
+> **Why Windows 11 asks for Location (Privacy Note):** Nearby router MAC addresses (**BSSIDs**) + signal strength can be used to estimate physical location via public lookup databases. Because of that, **Windows 11 (24H2+)** gates `wlanapi.dll` (and even `netsh wlan`) behind **Location services → Let desktop apps access your location** — even when running as Administrator.
+>
+> **ProbeWire stays 100% local:** it never queries GPS, never calculates your location, and never sends scan data off your PC. You can enable Location only while surveying Wi-Fi (`start ms-settings:privacy-location`) and turn it back off afterward. All **LAN Monitor, Watch, Events, Host Diagnostic, IP Conflict, and Tools** features work with Location completely off.
+
+CLI equivalent:
+
+```powershell
+.\dist\probewire-cli.exe wifi scan
+.\dist\probewire-cli.exe wifi status
+.\dist\probewire-cli.exe wifi channels --band 2.4
+```
 
 ---
 
@@ -145,7 +171,8 @@ ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **
 | Shortcut / Action | Description |
 | :--- | :--- |
 | `Ctrl + ,` | Open **Options** window |
-| `Esc` | Close active dialog, picker, or context menu |
+| `Esc` | Close active dialog, picker, help popover, or context menu |
+| Double-click IP cell | Open most probable web interface (`8006`, `8123`, `5001`, `5000`, `8443`, `8080`, `80`, `443`) in default browser |
 | Right-click row | Quick actions (`Web`, `RDP`, `SMB`, `SSH`, `WoL`, `Diag`, `Set Type`, Color swatches, Copy) |
 | Click column header | Sort ascending / descending (numeric IPv4, RTT, Port count, Color, State) |
 | Click `?` beside Set Baseline | Toggle Monitor state legend |

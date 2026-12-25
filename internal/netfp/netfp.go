@@ -17,6 +17,7 @@ import (
 	"github.com/probewire/probewire/internal/discovery/lan"
 	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/models"
+	"github.com/probewire/probewire/internal/executil"
 	"github.com/probewire/probewire/internal/netinfo"
 )
 
@@ -234,7 +235,8 @@ func (m *Manager) Detect(adapterName string) (Detected, error) {
 }
 
 func detectWiFiSSID() string {
-	out, err := exec.Command("netsh", "wlan", "show", "interfaces").Output()
+	cmd := executil.HideWindow(exec.Command("netsh", "wlan", "show", "interfaces"))
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}

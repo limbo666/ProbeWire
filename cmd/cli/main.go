@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -33,6 +34,96 @@ func main() {
 	switch cmd {
 	case "version", "-v", "--version":
 		fmt.Printf("probewire v%s (%s) — OUI entries: %d\n", version.Version, version.Commit, eng.OUICount())
+
+	case "wifi":
+		sub := "scan"
+		rest := os.Args[2:]
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			sub = strings.ToLower(rest[0])
+			rest = rest[1:]
+		}
+		fs := flag.NewFlagSet("wifi", flag.ExitOnError)
+		active := fs.Bool("active", true, "Trigger active Wi-Fi radio scan before reading BSS list")
+		bandFilter := fs.String("band", "", "Filter band: 2.4 | 5 | 6")
+		format := fs.String("format", "table", "Output format: table | json")
+		_ = fs.Parse(rest)
+
+		rep := eng.ScanWiFi(*active)
+		if rep.PermissionDenied {
+			fmt.Fprintln(os.Stderr, "Wi-Fi scan paused — Windows Location access is off (OS error 5).")
+			fmt.Fprintln(os.Stderr, "Why: Windows 11 treats nearby Wi-Fi BSSIDs (router MACs) as location-sensitive")
+			fmt.Fprintln(os.Stderr, "     and blocks wlanapi.dll & netsh wlan unless desktop Location access is enabled.")
+			fmt.Fprintln(os.Stderr, "Privacy: ProbeWire never reads GPS, calculates location, or sends data off your PC.")
+			fmt.Fprintln(os.Stderr, "Note: All LAN commands (scan, watch, diag, conflict, ping, wol, oui) work without it.")
+			fmt.Fprintln(os.Stderr, "Enable temporarily: start ms-settings:privacy-location")
+			os.Exit(2)
+		}
+		if rep.ErrorMessage != "" {
+			fatal(fmt.Errorf("%s", rep.ErrorMessage))
+		}
+		if strings.ToLower(*format) == "json" {
+			data, _ := json.MarshalIndent(rep, "", "  ")
+			fmt.Println(string(data))
+			return
+		}
+		switch sub {
+		case "status":
+			if rep.Connection == nil {
+				fmt.Println("No active Wi-Fi connection.")
+				return
+			}
+			c := rep.Connection
+			fmt.Printf("Interface: %s\nSSID:      %s\nBSSID:     %s (%s)\nBand/Ch:   %s  Ch %d (%d MHz)\nSignal:    %d dBm (%d%%)\nLink Rate: Rx %.0f Mbps / Tx %.0f Mbps\nGen/PHY:   %s (%s)\nSecurity:  %s\n",
+				c.InterfaceDesc, c.SSID, c.BSSID, c.Vendor, c.Band, c.Channel, c.WidthMHz,
+				c.RSSIdBm, c.SignalPct, c.RxRateMbps, c.TxRateMbps, c.WiFiGen, c.PHYType, c.Security)
+		case "channels":
+			for _, b := range rep.Bands {
+				if *bandFilter != "" && !strings.HasPrefix(b.Band, *bandFilter) {
+					continue
+				}
+				fmt.Printf("\n=== %s (%d APs) — Recommended channel: %d ===\n", b.Band, b.APCount, b.RecommendedChannel)
+				w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+				fmt.Fprintln(w, "CH\tFREQ\tAPs\tOVERLAP\tSTRONGEST\tUTIL%\tSCORE\tNOTE")
+				for _, ch := range b.Channels {
+					note := ""
+					if ch.Recommended {
+						note = "BEST"
+					}
+					sig := "-"
+					if ch.StrongestRSSI != 0 {
+						sig = fmt.Sprintf("%d dBm", ch.StrongestRSSI)
+					}
+					fmt.Fprintf(w, "%d\t%d\t%d\t%d\t%s\t%d%%\t%.1f\t%s\n",
+						ch.Channel, ch.CenterFreqMHz, ch.APCount, ch.OverlapCount, sig, ch.AvgUtilPct, ch.CongestionScore, note)
+				}
+				_ = w.Flush()
+			}
+		default:
+			if rep.Connection != nil {
+				c := rep.Connection
+				fmt.Printf("Connected: %s (%s) — %s Ch %d (%dMHz) %d dBm (%d%%) %s\n\n",
+					c.SSID, c.BSSID, c.Band, c.Channel, c.WidthMHz, c.RSSIdBm, c.SignalPct, c.Security)
+			}
+			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+			fmt.Fprintln(w, "SSID\tBSSID\tVENDOR\tBAND\tCH\tWIDTH\tRSSI\tQUAL\tGEN\tSECURITY")
+			for _, ap := range rep.AccessPoints {
+				if *bandFilter != "" && !strings.HasPrefix(ap.Band, *bandFilter) {
+					continue
+				}
+				ssid := ap.SSID
+				if ap.IsConnected {
+					ssid += " *"
+				}
+				vendor := ap.Vendor
+				if len(vendor) > 22 {
+					vendor = vendor[:21] + "…"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%dMHz\t%d dBm\t%d%%\t%s\t%s\n",
+					ssid, ap.BSSID, vendor, ap.Band, ap.Channel, ap.WidthMHz, ap.RSSIdBm, ap.SignalPct, ap.WiFiGen, ap.Security)
+			}
+			_ = w.Flush()
+			fmt.Printf("\nScanned %s in %dms — %d AP(s) visible.\n", rep.ActiveInterface, rep.DurationMs, len(rep.AccessPoints))
+		}
 
 	case "fingerprint":
 		det, err := eng.NetFP.Detect("")
@@ -428,9 +519,10 @@ func emptyDash(s string) string {
 }
 
 func printUsage() {
-	fmt.Println(`probewire CLI v0.2.0 — Fast LAN discovery & fingerprinting utility
+	fmt.Printf(`probewire CLI v%s — Fast LAN/WLAN discovery & fingerprinting utility
 
 Usage:
+  probewire-cli wifi [scan|status|channels] [--active=true] [--band 2.4|5|6] [--format table|json]
   probewire-cli adapters
   probewire-cli fingerprint
   probewire-cli scan [--profile quick|standard|deep] [--targets "192.168.1.0/24"] [--exclude "..."]
@@ -445,7 +537,7 @@ Usage:
   probewire-cli wol <MAC> [--broadcast 255.255.255.255] [--port 9]
   probewire-cli oui <MAC>
   probewire-cli subnet <CIDR>
-  probewire-cli version`)
+  probewire-cli version`+"\n", version.Version)
 }
 
 func fatal(err error) {

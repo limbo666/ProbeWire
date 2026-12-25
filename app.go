@@ -13,6 +13,8 @@ import (
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
 	"github.com/probewire/probewire/internal/discovery/lan"
+	"github.com/probewire/probewire/internal/discovery/wlan"
+	"github.com/probewire/probewire/internal/executil"
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/models"
@@ -36,6 +38,10 @@ type App struct {
 	cancelMonitor context.CancelFunc
 	cancelDiag    context.CancelFunc
 	lastScan      models.ScanSummary
+	lastWiFi      wlan.ScanReport
+	lastWiFiBSSID string
+	lastWiFiCh    int
+	roamingLog    []wlan.RoamingEvent
 }
 
 // NewApp creates a new App instance.
@@ -696,7 +702,7 @@ func (a *App) RenewDHCP(adapterName string) (string, error) {
 	if strings.TrimSpace(adapterName) != "" {
 		args = append(args, strings.TrimSpace(adapterName))
 	}
-	cmd := exec.CommandContext(ctx, "ipconfig", args...)
+	cmd := executil.HideWindow(exec.CommandContext(ctx, "ipconfig", args...))
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil {
@@ -818,7 +824,7 @@ func (a *App) OpenSSH(ip string) error {
 	if strings.TrimSpace(ip) == "" {
 		return fmt.Errorf("empty IP")
 	}
-	return exec.Command("cmd", "/c", "start", "ssh", strings.TrimSpace(ip)).Start()
+	return executil.HideWindow(exec.Command("cmd", "/c", "start", "ssh", strings.TrimSpace(ip))).Start()
 }
 
 func storeKey(mac, ip string) string {
@@ -938,5 +944,78 @@ func (a *App) RunCustomCommand(cmdTemplate, ip, mac, hostname string) error {
 		wailsRuntime.BrowserOpenURL(a.ctx, cmd)
 		return nil
 	}
-	return exec.Command("cmd", "/c", "start", "", "cmd", "/c", cmd).Start()
+	return executil.HideWindow(exec.Command("cmd", "/c", "start", "", "cmd", "/c", cmd)).Start()
+}
+
+// ── Native Windows WLAN Analyzer APIs ────────────────────────────────────────
+
+// ScanWiFi scans nearby Wi-Fi APs using Windows wlanapi.dll and tracks BSSID roaming.
+func (a *App) ScanWiFi(active bool) wlan.ScanReport {
+	report := a.engine.ScanWiFi(active)
+	a.mu.Lock()
+	if report.Connection != nil && report.Connection.BSSID != "" {
+		if a.lastWiFiBSSID != "" && a.lastWiFiBSSID != report.Connection.BSSID {
+			a.roamingLog = append([]wlan.RoamingEvent{{
+				Timestamp: report.Timestamp,
+				SSID:      report.Connection.SSID,
+				FromBSSID: a.lastWiFiBSSID,
+				ToBSSID:   report.Connection.BSSID,
+				FromCh:    a.lastWiFiCh,
+				ToCh:      report.Connection.Channel,
+				RSSIdBm:   report.Connection.RSSIdBm,
+			}}, a.roamingLog...)
+			if len(a.roamingLog) > 100 {
+				a.roamingLog = a.roamingLog[:100]
+			}
+		}
+		a.lastWiFiBSSID = report.Connection.BSSID
+		a.lastWiFiCh = report.Connection.Channel
+	}
+	a.lastWiFi = report
+	a.mu.Unlock()
+	return report
+}
+
+// GetWiFiRoamingLog returns recorded BSSID roaming switches.
+func (a *App) GetWiFiRoamingLog() []wlan.RoamingEvent {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]wlan.RoamingEvent, len(a.roamingLog))
+	copy(out, a.roamingLog)
+	return out
+}
+
+// OpenLocationSettings opens Windows Location Privacy settings (ms-settings:privacy-location).
+func (a *App) OpenLocationSettings() error {
+	return executil.HideWindow(exec.Command("cmd", "/c", "start", "", "ms-settings:privacy-location")).Start()
+}
+
+// ExportWiFiCSV prompts the user and saves the latest Wi-Fi survey to CSV.
+func (a *App) ExportWiFiCSV() (string, error) {
+	a.mu.Lock()
+	aps := append([]wlan.AccessPoint(nil), a.lastWiFi.AccessPoints...)
+	a.mu.Unlock()
+	if len(aps) == 0 {
+		return "", fmt.Errorf("no Wi-Fi scan results to export")
+	}
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Wi-Fi Survey (CSV)",
+		DefaultFilename: fmt.Sprintf("probewire-wifi-%s.csv", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "CSV Files (*.csv)", Pattern: "*.csv"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	var sb strings.Builder
+	sb.WriteString("SSID,BSSID,Vendor,Band,Channel,WidthMHz,RSSI_dBm,SignalPct,WiFiGen,PHY,Security,Stations,UtilPct,Connected\n")
+	for _, ap := range aps {
+		fmt.Fprintf(&sb, "\"%s\",%s,\"%s\",%s,%d,%d,%d,%d,\"%s\",%s,\"%s\",%d,%d,%v\n",
+			strings.ReplaceAll(ap.SSID, `"`, `""`), ap.BSSID, strings.ReplaceAll(ap.Vendor, `"`, `""`),
+			ap.Band, ap.Channel, ap.WidthMHz, ap.RSSIdBm, ap.SignalPct, ap.WiFiGen, ap.PHYType, ap.Security,
+			ap.StationCount, ap.ChannelUtilPct, ap.IsConnected)
+	}
+	if err := export.WriteFile(path, []byte(sb.String())); err != nil {
+		return "", err
+	}
+	return path, nil
 }

@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$Version = "0.4.0"
+$Version = "0.5.0"
 $BuildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 $Commit = "dev"
 if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -11,6 +11,10 @@ New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 $ldflags = "-s -w -X github.com/probewire/probewire/internal/version.Version=$Version -X github.com/probewire/probewire/internal/version.Commit=$Commit -X github.com/probewire/probewire/internal/version.BuildDate=$BuildDate"
 
 Write-Host "Building probewire.exe v$Version (Wails GUI)..." -ForegroundColor Cyan
-wails build -clean -trimpath -ldflags "$ldflags"
-Copy-Item -Force "build\bin\probewire.exe" "dist\probewire.exe"
+wails build -trimpath -o "probewire-stage.exe" -ldflags "$ldflags"
+if ($LASTEXITCODE -ne 0) {
+    throw "wails build failed with exit code $LASTEXITCODE"
+}
+Copy-Item -Force "build\bin\probewire-stage.exe" "dist\probewire.exe"
+Remove-Item -Force "build\bin\probewire-stage.exe","build\bin\probewire.exe" -ErrorAction SilentlyContinue
 Write-Host "Done: dist\probewire.exe" -ForegroundColor Green

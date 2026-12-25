@@ -3,6 +3,7 @@
 import {models} from '../models';
 import {conflict} from '../models';
 import {netfp} from '../models';
+import {wlan} from '../models';
 import {diag} from '../models';
 
 export function AcknowledgeEvents():Promise<void>;
@@ -39,6 +40,8 @@ export function ExportEventsJSON():Promise<string>;
 
 export function ExportJSON():Promise<string>;
 
+export function ExportWiFiCSV():Promise<string>;
+
 export function GetAppInfo():Promise<Record<string, any>>;
 
 export function GetDataPath():Promise<string>;
@@ -63,6 +66,8 @@ export function GetSettings():Promise<models.AppSettings>;
 
 export function GetVersion():Promise<string>;
 
+export function GetWiFiRoamingLog():Promise<Array<wlan.RoamingEvent>>;
+
 export function ImportBackup():Promise<boolean>;
 
 export function ListAdapters():Promise<Array<models.AdapterInfo>>;
@@ -74,6 +79,8 @@ export function ListProfiles():Promise<Array<models.NetworkProfile>>;
 export function LookupMAC(arg1:string):Promise<Record<string, any>>;
 
 export function OpenDataFolder():Promise<void>;
+
+export function OpenLocationSettings():Promise<void>;
 
 export function OpenRDP(arg1:string):Promise<void>;
 
@@ -102,6 +109,8 @@ export function SaveCurrentFingerprint(arg1:string,arg2:string,arg3:string,arg4:
 export function SaveProfile(arg1:models.NetworkProfile):Promise<models.NetworkProfile>;
 
 export function SaveSettings(arg1:models.AppSettings):Promise<void>;
+
+export function ScanWiFi(arg1:boolean):Promise<wlan.ScanReport>;
 
 export function SetFingerprintAutoMatch(arg1:boolean):Promise<void>;
 

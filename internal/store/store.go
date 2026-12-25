@@ -68,8 +68,8 @@ func defaultDiskState(portable bool) diskState {
 func defaultNetworkProfile() models.NetworkProfile {
 	return models.NetworkProfile{
 		ID:          DefaultProfileID,
-		Name:        "Default (Ad-hoc)",
-		Description: "Clean default profile for scanning any current network",
+		Name:        "Default (Temp)",
+		Description: "Temporary workspace for quick one-off scans",
 		ScanProfile: "standard",
 		PortPreset:  "quick",
 		TimeoutMs:   500,

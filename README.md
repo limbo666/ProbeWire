@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.0-0e639c" alt="Version 0.4.0" />
+  <img src="https://img.shields.io/badge/version-0.5.0-0e639c" alt="Version 0.5.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -31,7 +31,11 @@
 
 ---
 
-## Key Features (v0.4.0)
+## Key Features (v0.5.0)
+
+- **Native Windows WLAN Analyzer (`wlanapi.dll`)**:
+  - Zero-driver Wi-Fi survey: SSID (including hidden), BSSID + vendor (59k OUI DB), RSSI dBm & %, **2.4 / 5 / 6 GHz**, channel & width (`20–320 MHz`), **Wi-Fi 4 / 5 / 6 / 6E / 7**, WPA2/WPA3/Enterprise, BSS Load utilization %
+  - **Channel Congestion & Best-Channel Advisor** (with 2.4 GHz overlap weighting), live **RSSI sparkline**, **Roaming Log** (BSSID switches), **CSV export**, and a transparent **Windows 11 Location privacy notice** explaining *why* Windows gates BSSID scans (100% local, zero GPS, LAN tools unaffected)
 
 - **Zero-driver Windows LAN engine** (`iphlpapi.dll`):
   - Native `IcmpSendEcho` ping sweep (RTT + TTL OS hinting + retry backoff)
@@ -127,6 +131,11 @@ For the full walkthrough, see [**docs/USER_GUIDE.md**](docs/USER_GUIDE.md).
 # Version & loaded IEEE OUI count
 .\probewire-cli.exe version
 
+# Native Windows Wi-Fi Analyzer
+.\probewire-cli.exe wifi scan
+.\probewire-cli.exe wifi status
+.\probewire-cli.exe wifi channels --band 2.4
+
 # List active local network adapters & current network fingerprint
 .\probewire-cli.exe adapters
 .\probewire-cli.exe fingerprint
@@ -193,8 +202,9 @@ ProbeWire/
 - **v0.1.0** — Core LAN discovery (ARP, ICMP, TCP, rDNS, OUI), dark GUI, CLI, CSV/JSON export
 - **v0.2.0** — Classic desktop UI, embedded 59k IEEE OUI DB, mDNS/SSDP/NetBIOS/banners, live row streaming
 - **v0.3.0** — Continuous Watch mode, hysteresis, Events log, leveled menu, responsive layout, Host Diagnostic window
-- **v0.4.0** — Color grouping, manual inline Type editor, Network Profiles, opt-in cross-run persistence, Options window (`Ctrl+,`), new `PW` branding
-- **Next (v0.5.0)** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparklines, overlap chart, best-channel advisor) & automated event actions (sound/toast/webhook/script on new or lost devices)
+- **v0.4.0** — Color grouping, manual inline Type editor, Network Profiles, opt-in cross-run persistence, Options window (`Ctrl+,`), IP conflict detector, portable Network Fingerprints, Watch Reliability, new `PW` branding
+- **v0.5.0** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparkline, congestion & overlap chart, best-channel advisor, roaming log, CSV export, CLI `wifi` subcommands)
+- **Next (v0.6.0)** — Automated event actions (sound/toast/webhook/script on new or lost devices) & SNMP/mDNS deep inventory
 
 ---
 

@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$Version = "0.4.0"
+$Version = "0.5.0"
 $BuildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 $Commit = "dev"
 if (Get-Command git -ErrorAction SilentlyContinue) {
@@ -12,4 +12,7 @@ $ldflags = "-s -w -X github.com/probewire/probewire/internal/version.Version=$Ve
 
 Write-Host "Building probewire-cli.exe v$Version..." -ForegroundColor Cyan
 go build -trimpath -ldflags "$ldflags" -o "dist\probewire-cli.exe" .\cmd\cli
+if ($LASTEXITCODE -ne 0) {
+    throw "go build failed with exit code $LASTEXITCODE"
+}
 Write-Host "Done: dist\probewire-cli.exe" -ForegroundColor Green

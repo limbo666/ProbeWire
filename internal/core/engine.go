@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/probewire/probewire/internal/discovery/lan"
+	"github.com/probewire/probewire/internal/discovery/wlan"
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/models"
@@ -68,6 +69,11 @@ func (e *Engine) Scan(ctx context.Context, cfg models.ScanConfig, cb lan.Callbac
 		cb.EnrichMeta = e.Store.ApplyAnnotation
 	}
 	return lan.Scan(ctx, cfg, cb)
+}
+
+// ScanWiFi queries Windows' native wlanapi.dll for interfaces, active link, APs, and channel analysis.
+func (e *Engine) ScanWiFi(active bool) wlan.ScanReport {
+	return wlan.Scan(active)
 }
 
 // ExportJSON encodes a scan summary to JSON bytes.
