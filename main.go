@@ -17,13 +17,13 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:            "probewire — LAN & WLAN Discovery",
-		Width:            1280,
-		Height:           800,
-		MinWidth:         960,
-		MinHeight:        600,
+		Title:            "ProbeWire",
+		Width:            1360,
+		Height:           840,
+		MinWidth:         980,
+		MinHeight:        620,
 		DisableResize:    false,
-		BackgroundColour: &options.RGBA{R: 11, G: 15, B: 23, A: 255},
+		BackgroundColour: &options.RGBA{R: 30, G: 30, B: 30, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

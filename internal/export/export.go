@@ -12,12 +12,12 @@ import (
 	"github.com/probewire/probewire/internal/models"
 )
 
-// ToJSON encodes hosts or a ScanSummary as pretty-printed JSON.
+// ToJSON encodes a ScanSummary as pretty-printed JSON.
 func ToJSON(summary models.ScanSummary) ([]byte, error) {
 	return json.MarshalIndent(summary, "", "  ")
 }
 
-// ToCSV encodes a list of hosts to RFC-4180 CSV bytes.
+// ToCSV encodes a list of hosts to RFC-4180 CSV bytes with full discovery details.
 func ToCSV(hosts []models.Host) ([]byte, error) {
 	var buf strings.Builder
 	w := csv.NewWriter(&buf)
@@ -26,15 +26,33 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 		"IP",
 		"MAC",
 		"RandomizedMAC",
+		"DuplicateMAC",
 		"Vendor",
+		"Alias",
+		"Group",
 		"Hostname",
+		"NetBIOS",
+		"MDNSHostname",
+		"MDNSServices",
+		"UPNPName",
+		"UPNPModel",
+		"HTTPTitle",
+		"HTTPServer",
+		"TLSSubject",
+		"SSHBanner",
+		"RTSPServer",
 		"DeviceType",
+		"TypeConfidence",
+		"TypeReason",
+		"OSHint",
+		"TTL",
 		"Online",
 		"IsSelf",
 		"IsGateway",
 		"RTT_ms",
 		"OpenPorts",
 		"DiscoveryModes",
+		"Notes",
 		"FirstSeen",
 		"LastSeen",
 	}
@@ -55,15 +73,33 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 			h.IP,
 			h.MAC,
 			strconv.FormatBool(h.RandomizedMAC),
+			strconv.FormatBool(h.DuplicateMAC),
 			h.Vendor,
+			h.Alias,
+			h.Group,
 			h.Hostname,
+			h.NetBIOSName,
+			h.MDNSHostname,
+			strings.Join(h.MDNSServices, " "),
+			h.UPNPName,
+			h.UPNPModel,
+			h.HTTPTitle,
+			h.HTTPServer,
+			h.TLSSubject,
+			h.SSHBanner,
+			h.RTSPServer,
 			h.DeviceType,
+			strconv.Itoa(h.TypeConfidence),
+			h.TypeReason,
+			h.OSHint,
+			strconv.Itoa(h.TTL),
 			strconv.FormatBool(h.Online),
 			strconv.FormatBool(h.IsSelf),
 			strconv.FormatBool(h.IsGateway),
 			rtt,
 			strings.Join(ports, " "),
 			strings.Join(h.DiscoveryModes, ","),
+			h.Notes,
 			h.FirstSeen.Format(time.RFC3339),
 			h.LastSeen.Format(time.RFC3339),
 		}

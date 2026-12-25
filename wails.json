@@ -7,12 +7,12 @@
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "probewire"
+    "name": "Nikos Georgousis — Hand Water Pump"
   },
   "info": {
-    "productName": "probewire",
-    "productVersion": "0.1.0",
-    "copyright": "Copyright 2026 probewire",
+    "productName": "ProbeWire",
+    "productVersion": "0.2.0",
+    "copyright": "Copyright 2026 Nikos Georgousis — Hand Water Pump",
     "comments": "Fast LAN & WLAN discovery utility for Windows"
   }
 }

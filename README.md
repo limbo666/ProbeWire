@@ -44,4 +44,6 @@ Fast, portable LAN & WLAN discovery utility for Windows — built with **Go + Wa
 - **v1.0.0** — Optional Npcap passive sniffing, SNMP enrichment, installer & auto-update check
 
 ## License
-MIT (update as desired before publishing).
+Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE).
+
+Created by **Nikos Georgousis** — *Hand Water Pump* · https://github.com/limbo666/ProbeWire

@@ -2,370 +2,139 @@ package fingerprint
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
+	_ "embed"
+	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+
+	"github.com/probewire/probewire/internal/models"
 )
 
-// builtinOUIs contains a curated offline subset of common LAN/WLAN hardware vendors.
-// Users can also load a full IEEE oui.txt / Wireshark manuf file at runtime.
-var builtinOUIs = map[string]string{
-	// Raspberry Pi
-	"B8:27:EB": "Raspberry Pi",
-	"DC:A6:32": "Raspberry Pi",
-	"E4:5F:01": "Raspberry Pi",
-	"28:CD:C1": "Raspberry Pi",
-	"D8:3A:DD": "Raspberry Pi",
-	"2C:CF:67": "Raspberry Pi",
+//go:embed oui.tsv.gz
+var embeddedOUIGz []byte
 
-	// Espressif (ESP8266 / ESP32 / IoT)
-	"24:0A:C4": "Espressif",
-	"24:62:AB": "Espressif",
-	"24:6F:28": "Espressif",
-	"30:AE:A4": "Espressif",
-	"3C:61:05": "Espressif",
-	"3C:71:BF": "Espressif",
-	"40:91:51": "Espressif",
-	"4C:11:AE": "Espressif",
-	"5C:CF:7F": "Espressif",
-	"7C:9E:BD": "Espressif",
-	"80:7D:3A": "Espressif",
-	"84:CC:A8": "Espressif",
-	"84:F3:EB": "Espressif",
-	"A4:CF:12": "Espressif",
-	"AC:67:B2": "Espressif",
-	"B4:E6:2D": "Espressif",
-	"C4:4F:33": "Espressif",
-	"CC:50:E3": "Espressif",
-	"D8:A0:1D": "Espressif",
-	"EC:FA:BC": "Espressif",
+var (
+	ouiOnce    sync.Once
+	ouiMu      sync.RWMutex
+	ouiExact6  map[string]string // MA-L: 6 hex chars
+	ouiExact7  map[string]string // MA-M: 7 hex chars (/28)
+	ouiExact9  map[string]string // MA-S: 9 hex chars (/36)
+	customOUIs map[string]string
+)
 
-	// Apple
-	"00:1C:B3": "Apple",
-	"00:25:00": "Apple",
-	"04:0C:CE": "Apple",
-	"0C:4D:E9": "Apple",
-	"10:DD:B1": "Apple",
-	"14:7D:DA": "Apple",
-	"18:AF:61": "Apple",
-	"28:CF:E9": "Apple",
-	"3C:15:C2": "Apple",
-	"40:6C:8F": "Apple",
-	"54:26:96": "Apple",
-	"60:F8:1D": "Apple",
-	"70:56:81": "Apple",
-	"84:38:35": "Apple",
-	"90:72:40": "Apple",
-	"A4:5E:60": "Apple",
-	"A8:66:7F": "Apple",
-	"AC:BC:32": "Apple",
-	"B8:E8:56": "Apple",
-	"C8:69:CD": "Apple",
-	"D0:23:DB": "Apple",
-	"DC:A9:04": "Apple",
-	"F0:18:98": "Apple",
-	"F4:5C:89": "Apple",
+func initOUI() {
+	ouiOnce.Do(func() {
+		ouiExact6 = make(map[string]string, 42000)
+		ouiExact7 = make(map[string]string, 6000)
+		ouiExact9 = make(map[string]string, 12000)
+		customOUIs = make(map[string]string)
 
-	// Intel
-	"00:1B:21": "Intel",
-	"00:1E:67": "Intel",
-	"00:24:D7": "Intel",
-	"18:3D:A2": "Intel",
-	"28:D2:44": "Intel",
-	"34:02:86": "Intel",
-	"3C:97:0E": "Intel",
-	"48:51:B7": "Intel",
-	"58:91:CF": "Intel",
-	"64:80:99": "Intel",
-	"7C:B2:7D": "Intel",
-	"80:86:F2": "Intel",
-	"8C:EC:4B": "Intel",
-	"94:E9:79": "Intel",
-	"A0:36:9F": "Intel",
-	"A4:34:D9": "Intel",
-	"B4:2E:99": "Intel",
-	"C8:5B:76": "Intel",
-	"D4:3D:7E": "Intel",
-	"E8:6A:64": "Intel",
-	"F8:63:3F": "Intel",
-
-	// Realtek
-	"00:E0:4C": "Realtek",
-	"10:FE:ED": "Realtek",
-	"20:16:D8": "Realtek",
-	"30:B5:C2": "Realtek",
-	"52:54:00": "QEMU/KVM",
-	"74:D4:35": "Giga-Byte",
-	"18:C0:4D": "Giga-Byte",
-	"B4:2E:9A": "Giga-Byte",
-	"00:1A:4D": "Giga-Byte",
-	"D8:BB:C1": "MSI",
-	"04:7C:16": "MSI",
-	"2C:F0:5D": "MSI",
-	"70:85:C2": "ASRock",
-	"A8:A1:59": "ASRock",
-	"04:D4:C4": "ASUS",
-	"08:60:6E": "ASUS",
-	"10:BF:48": "ASUS",
-	"1C:87:2C": "ASUS",
-	"2C:FD:A1": "ASUS",
-	"30:85:A9": "ASUS",
-	"38:D5:47": "ASUS",
-	"40:B0:76": "ASUS",
-	"50:46:5D": "ASUS",
-	"60:45:CB": "ASUS",
-	"70:8B:CD": "ASUS",
-	"AC:9E:17": "ASUS",
-	"B0:6E:BF": "ASUS",
-	"D8:50:E6": "ASUS",
-	"F0:79:59": "ASUS",
-
-	// Networking: Ubiquiti, MikroTik, TP-Link, Netgear, Cisco, D-Link, Zyxel
-	"00:15:6D": "Ubiquiti",
-	"00:27:22": "Ubiquiti",
-	"04:18:D6": "Ubiquiti",
-	"18:E8:29": "Ubiquiti",
-	"24:5A:4C": "Ubiquiti",
-	"44:D9:E7": "Ubiquiti",
-	"68:72:51": "Ubiquiti",
-	"70:A7:41": "Ubiquiti",
-	"74:83:C2": "Ubiquiti",
-	"78:8A:20": "Ubiquiti",
-	"80:2A:A8": "Ubiquiti",
-	"B4:FB:E4": "Ubiquiti",
-	"DC:9F:DB": "Ubiquiti",
-	"F0:9F:C2": "Ubiquiti",
-	"FC:EC:DA": "Ubiquiti",
-	"00:0C:42": "MikroTik",
-	"18:FD:74": "MikroTik",
-	"2C:C8:1B": "MikroTik",
-	"48:8F:5A": "MikroTik",
-	"4C:5E:0C": "MikroTik",
-	"64:D1:54": "MikroTik",
-	"74:4D:28": "MikroTik",
-	"B8:69:F4": "MikroTik",
-	"C4:AD:34": "MikroTik",
-	"CC:2D:E0": "MikroTik",
-	"D4:CA:6D": "MikroTik",
-	"E4:8D:8C": "MikroTik",
-	"00:27:19": "TP-Link",
-	"14:CC:20": "TP-Link",
-	"18:A6:F7": "TP-Link",
-	"30:DE:4B": "TP-Link",
-	"50:C7:BF": "TP-Link",
-	"54:AF:97": "TP-Link",
-	"60:32:B1": "TP-Link",
-	"78:44:76": "TP-Link",
-	"84:16:F9": "TP-Link",
-	"90:F6:52": "TP-Link",
-	"98:DA:C4": "TP-Link",
-	"A0:F3:C1": "TP-Link",
-	"B0:BE:76": "TP-Link",
-	"C0:25:E9": "TP-Link",
-	"D4:6E:0E": "TP-Link",
-	"E8:DE:27": "TP-Link",
-	"EC:08:6B": "TP-Link",
-	"F4:F2:6D": "TP-Link",
-	"00:14:6C": "Netgear",
-	"00:1E:2A": "Netgear",
-	"00:24:B2": "Netgear",
-	"10:DA:43": "Netgear",
-	"20:4E:7F": "Netgear",
-	"28:C6:8E": "Netgear",
-	"44:94:FC": "Netgear",
-	"6C:B0:CE": "Netgear",
-	"84:1B:5E": "Netgear",
-	"A0:21:B7": "Netgear",
-	"C4:04:15": "Netgear",
-	"E0:46:9A": "Netgear",
-	"00:1B:54": "Cisco",
-	"00:24:97": "Cisco",
-	"00:26:CB": "Cisco",
-	"1C:DF:0F": "Cisco",
-	"58:97:BD": "Cisco",
-	"00:1E:58": "D-Link",
-	"1C:7E:E5": "D-Link",
-	"28:10:7B": "D-Link",
-	"78:54:2E": "D-Link",
-	"B8:A3:86": "D-Link",
-	"00:19:CB": "Zyxel",
-	"28:28:5D": "Zyxel",
-	"40:4A:03": "Zyxel",
-	"60:31:97": "Zyxel",
-	"B8:EC:A3": "Zyxel",
-
-	// NAS & Servers
-	"00:11:32": "Synology",
-	"90:09:D0": "Synology",
-	"00:08:9B": "QNAP",
-	"24:5E:BE": "QNAP",
-	"00:90:A9": "Western Digital",
-	"00:14:EE": "Western Digital",
-	"00:10:75": "Seagate",
-
-	// Virtual Machines / Hypervisors
-	"00:05:69": "VMware",
-	"00:0C:29": "VMware",
-	"00:1C:14": "VMware",
-	"00:50:56": "VMware",
-	"08:00:27": "VirtualBox",
-	"00:15:5D": "Microsoft Hyper-V",
-	"00:16:3E": "Xen",
-
-	// OEM PCs / Microsoft / Dell / HP / Lenovo
-	"00:14:22": "Dell",
-	"18:03:73": "Dell",
-	"24:B6:FD": "Dell",
-	"34:17:EB": "Dell",
-	"54:BF:64": "Dell",
-	"78:2B:CB": "Dell",
-	"B8:2A:72": "Dell",
-	"D4:BE:D9": "Dell",
-	"F8:BC:12": "Dell",
-	"00:1E:0B": "HP",
-	"18:A9:05": "HP",
-	"2C:27:D7": "HP",
-	"3C:D9:2B": "HP",
-	"6C:3B:E5": "HP",
-	"80:C1:6E": "HP",
-	"A0:D3:C1": "HP",
-	"DC:4A:3E": "HP",
-	"00:21:CC": "Lenovo",
-	"28:D2:45": "Lenovo",
-	"54:EE:75": "Lenovo",
-	"8C:16:45": "Lenovo",
-	"C8:5A:CF": "Lenovo",
-	"00:50:F2": "Microsoft",
-	"28:18:78": "Microsoft",
-	"7C:1E:52": "Microsoft",
-	"98:5F:D3": "Microsoft",
-	"C8:3F:26": "Microsoft",
-
-	// Mobile / TV / Smart Home / Media
-	"00:16:6C": "Samsung",
-	"00:21:19": "Samsung",
-	"14:49:E0": "Samsung",
-	"34:23:BA": "Samsung",
-	"50:B7:C3": "Samsung",
-	"78:47:1D": "Samsung",
-	"8C:71:F8": "Samsung",
-	"A0:82:1F": "Samsung",
-	"C4:73:1E": "Samsung",
-	"E4:7C:F9": "Samsung",
-	"00:1C:62": "LG Electronics",
-	"10:68:3F": "LG Electronics",
-	"2C:54:CF": "LG Electronics",
-	"64:99:5D": "LG Electronics",
-	"A8:23:FE": "LG Electronics",
-	"00:13:A9": "Sony",
-	"00:1D:BA": "Sony",
-	"30:F9:ED": "Sony",
-	"70:9E:29": "Sony PlayStation",
-	"F8:46:1C": "Sony PlayStation",
-	"00:1A:11": "Google",
-	"3C:5A:B4": "Google",
-	"54:60:09": "Google",
-	"A4:77:33": "Google",
-	"D8:6C:63": "Google",
-	"F4:F5:D8": "Google",
-	"00:FC:8B": "Amazon",
-	"18:74:2E": "Amazon",
-	"34:D2:70": "Amazon",
-	"44:65:0D": "Amazon",
-	"68:37:E9": "Amazon",
-	"74:C2:46": "Amazon",
-	"84:D6:D0": "Amazon",
-	"F0:27:2D": "Amazon",
-	"00:17:88": "Philips Hue",
-	"EC:B5:FA": "Philips Hue",
-	"00:0E:58": "Sonos",
-	"48:A6:B8": "Sonos",
-	"5C:AA:FD": "Sonos",
-	"78:28:CA": "Sonos",
-	"94:9F:3E": "Sonos",
-	"B8:E9:37": "Sonos",
-	"B8:3A:08": "Roku",
-	"D8:31:34": "Roku",
-	"00:1D:72": "Xiaomi",
-	"28:6C:07": "Xiaomi",
-	"34:CE:00": "Xiaomi",
-	"50:64:2B": "Xiaomi",
-	"64:09:80": "Xiaomi",
-	"78:11:DC": "Xiaomi",
-	"8C:BE:BE": "Xiaomi",
-	"F8:A4:5F": "Xiaomi",
-	"00:E0:FC": "Huawei",
-	"28:6E:D4": "Huawei",
-	"48:46:FB": "Huawei",
-	"70:72:3C": "Huawei",
-	"D4:6A:A8": "Huawei",
-	"B0:A7:37": "Roku",
-	"00:04:4B": "NVIDIA",
-	"48:B0:2D": "NVIDIA",
-
-	// Printers & Cameras
-	"00:00:48": "Epson",
-	"00:26:AB": "Epson",
-	"44:D2:44": "Epson",
-	"00:1E:8F": "Canon",
-	"18:0C:AC": "Canon",
-	"60:12:8B": "Canon",
-	"00:1B:A9": "Brother",
-	"00:80:77": "Brother",
-	"30:05:5C": "Brother",
-	"C0:56:E3": "Hikvision",
-	"44:19:B6": "Hikvision",
-	"28:57:BE": "Hikvision",
-	"3C:EF:8C": "Dahua",
-	"A0:BD:1D": "Dahua",
+		gr, err := gzip.NewReader(bytes.NewReader(embeddedOUIGz))
+		if err != nil {
+			return
+		}
+		defer gr.Close()
+		parseTSV(gr, false)
+	})
 }
 
-// customOUIs holds optional externally loaded IEEE/manuf entries.
-var customOUIs = map[string]string{}
+func parseTSV(r io.Reader, isCustom bool) int {
+	loaded := 0
+	scanner := bufio.NewScanner(r)
+	buf := make([]byte, 0, 64*1024)
+	scanner.Buffer(buf, 256*1024)
 
-// LoadOUIFile optionally loads an IEEE oui.txt or Wireshark manuf file to enrich lookups.
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// Standard probewire TSV: HEXKEY\tVendor Name
+		if idx := strings.IndexByte(line, '\t'); idx > 0 {
+			key := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(line[:idx]), ":", ""), "-", ""))
+			vendor := strings.TrimSpace(line[idx+1:])
+			// Handle Wireshark manuf lines with short\tlong columns.
+			if idx2 := strings.IndexByte(vendor, '\t'); idx2 >= 0 {
+				long := strings.TrimSpace(vendor[idx2+1:])
+				if long != "" {
+					vendor = long
+				} else {
+					vendor = strings.TrimSpace(vendor[:idx2])
+				}
+			}
+			// Strip optional /28 or /36 suffix if reading raw manuf.
+			if slash := strings.IndexByte(key, '/'); slash > 0 {
+				mask := key[slash+1:]
+				base := key[:slash]
+				if mask == "28" && len(base) >= 7 {
+					key = base[:7]
+				} else if mask == "36" && len(base) >= 9 {
+					key = base[:9]
+				} else {
+					continue
+				}
+			}
+			if vendor == "" {
+				continue
+			}
+			if isCustom {
+				customOUIs[key] = vendor
+				loaded++
+				continue
+			}
+			switch len(key) {
+			case 9:
+				ouiExact9[key] = vendor
+				loaded++
+			case 7:
+				ouiExact7[key] = vendor
+				loaded++
+			case 6:
+				ouiExact6[key] = vendor
+				loaded++
+			}
+		} else if strings.Contains(line, "(hex)") {
+			parts := strings.SplitN(line, "(hex)", 2)
+			key := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(parts[0]), ":", ""), "-", ""))
+			vendor := strings.TrimSpace(parts[1])
+			if len(key) == 6 && vendor != "" {
+				if isCustom {
+					customOUIs[key] = vendor
+				} else {
+					ouiExact6[key] = vendor
+				}
+				loaded++
+			}
+		}
+	}
+	return loaded
+}
+
+// OUICount returns total loaded vendor prefix entries (embedded + custom).
+func OUICount() int {
+	initOUI()
+	ouiMu.RLock()
+	defer ouiMu.RUnlock()
+	return len(ouiExact6) + len(ouiExact7) + len(ouiExact9) + len(customOUIs)
+}
+
+// LoadOUIFile overlays an external IEEE oui.txt, Wireshark manuf, or TSV file.
 func LoadOUIFile(path string) (int, error) {
+	initOUI()
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
 
-	loaded := 0
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		// Supports formats:
-		//   AA:BB:CC\tVendor Name
-		//   AA-BB-CC   (hex)\t\tVendor Name
-		if strings.Contains(line, "(hex)") {
-			parts := strings.SplitN(line, "(hex)", 2)
-			if len(parts) == 2 {
-				prefix := normalizePrefix(parts[0])
-				vendor := strings.TrimSpace(parts[1])
-				if len(prefix) == 8 && vendor != "" {
-					customOUIs[prefix] = vendor
-					loaded++
-				}
-			}
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) >= 2 {
-			prefix := normalizePrefix(fields[0])
-			if len(prefix) == 8 {
-				vendor := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
-				if vendor != "" {
-					customOUIs[prefix] = vendor
-					loaded++
-				}
-			}
-		}
-	}
-	return loaded, scanner.Err()
+	ouiMu.Lock()
+	defer ouiMu.Unlock()
+	return parseTSV(f, true), nil
 }
 
 // NormalizeMAC converts any MAC format to uppercase colon-separated AA:BB:CC:DD:EE:FF.
@@ -376,6 +145,7 @@ func NormalizeMAC(mac string) string {
 		return strings.ToUpper(strings.TrimSpace(mac))
 	}
 	var b strings.Builder
+	b.Grow(17)
 	for i := 0; i < 12; i += 2 {
 		if i > 0 {
 			b.WriteByte(':')
@@ -385,63 +155,92 @@ func NormalizeMAC(mac string) string {
 	return b.String()
 }
 
-func normalizePrefix(p string) string {
-	clean := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(p), "-", ""), ":", ""))
-	if len(clean) < 6 {
-		return ""
-	}
-	return clean[0:2] + ":" + clean[2:4] + ":" + clean[4:6]
+func macHex(mac string) string {
+	clean := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(mac), "-", ""), ":", ""))
+	return strings.ReplaceAll(clean, ".", "")
 }
 
 // IsRandomizedMAC reports true when the locally administered bit (bit 1 of first octet) is set.
-// Note: Broadcast/multicast addresses are excluded.
 func IsRandomizedMAC(mac string) bool {
 	norm := NormalizeMAC(mac)
 	if len(norm) < 2 {
 		return false
 	}
 	b, err := strconv.ParseUint(norm[0:2], 16, 8)
-	if err != nil {
-		return false
-	}
-	if b == 0xFF {
+	if err != nil || b == 0xFF {
 		return false
 	}
 	return (b&0x02) != 0 && (b&0x01) == 0
 }
 
-// LookupVendor resolves a vendor name from a MAC address and flags randomized MACs.
+// LookupVendor resolves the hardware vendor using longest-prefix matching (/36 -> /28 -> /24).
 func LookupVendor(mac string) (vendor string, randomized bool) {
+	initOUI()
 	norm := NormalizeMAC(mac)
 	if norm == "" || norm == "00:00:00:00:00:00" {
 		return "", false
 	}
 	randomized = IsRandomizedMAC(norm)
-	if len(norm) >= 8 {
-		prefix := norm[:8]
-		if v, ok := customOUIs[prefix]; ok {
+	hex := macHex(norm)
+
+	ouiMu.RLock()
+	defer ouiMu.RUnlock()
+
+	for _, length := range []int{9, 7, 6} {
+		if len(hex) < length {
+			continue
+		}
+		key := hex[:length]
+		if v, ok := customOUIs[key]; ok {
 			return v, randomized
 		}
-		if v, ok := builtinOUIs[prefix]; ok {
-			return v, randomized
+		switch length {
+		case 9:
+			if v, ok := ouiExact9[key]; ok {
+				return v, randomized
+			}
+		case 7:
+			if v, ok := ouiExact7[key]; ok {
+				return v, randomized
+			}
+		case 6:
+			if v, ok := ouiExact6[key]; ok {
+				return v, randomized
+			}
 		}
 	}
+
 	if randomized {
 		return "Randomized / Private MAC", true
 	}
 	return "Unknown", false
 }
 
-// GuessDeviceType applies lightweight heuristics to categorize a discovered host.
-func GuessDeviceType(vendor, hostname string, openPorts []int, isGateway bool) string {
-	if isGateway {
-		return "router"
+// OSHintFromTTL returns a rough OS family guess based on observed ICMP TTL.
+func OSHintFromTTL(ttl int) string {
+	switch {
+	case ttl <= 0:
+		return ""
+	case ttl <= 64:
+		return "Linux / Embedded / macOS / Mobile"
+	case ttl <= 128:
+		return "Windows"
+	case ttl <= 255:
+		return "Network Appliance / BSD / Cisco"
+	default:
+		return ""
 	}
-	v := strings.ToLower(vendor)
-	h := strings.ToLower(hostname)
+}
+
+// ClassifyHost uses vendor, banners, mDNS/UPnP, NetBIOS, ports, and TTL to classify a host.
+// Returns (deviceType, confidence 0-100, human-readable reason).
+func ClassifyHost(h *models.Host) (string, int, string) {
+	if h.TypeOverride != "" {
+		return h.TypeOverride, 100, "Manual override"
+	}
 
 	hasPort := func(target int) bool {
-		for _, p := range openPorts {
+		for _, p := range h.OpenPorts {
 			if p == target {
 				return true
 			}
@@ -449,29 +248,168 @@ func GuessDeviceType(vendor, hostname string, openPorts []int, isGateway bool) s
 		return false
 	}
 
-	switch {
-	case hasPort(9100) || strings.Contains(v, "epson") || strings.Contains(v, "canon") || strings.Contains(v, "brother"):
-		return "printer"
-	case strings.Contains(v, "synology") || strings.Contains(v, "qnap") || strings.Contains(h, "nas"):
-		return "nas"
-	case strings.Contains(v, "vmware") || strings.Contains(v, "virtualbox") || strings.Contains(v, "hyper-v") || strings.Contains(v, "qemu") || strings.Contains(v, "xen"):
-		return "vm"
-	case strings.Contains(v, "ubiquiti") || strings.Contains(v, "mikrotik") || strings.Contains(v, "cisco") || strings.Contains(v, "zyxel") || strings.Contains(h, "router") || strings.Contains(h, "gateway"):
-		return "router"
-	case strings.Contains(v, "espressif") || strings.Contains(v, "philips hue") || strings.Contains(h, "esp") || strings.Contains(h, "shelly") || hasPort(1883):
-		return "iot"
-	case strings.Contains(v, "hikvision") || strings.Contains(v, "dahua") || hasPort(554) || strings.Contains(h, "cam"):
-		return "iot"
-	case strings.Contains(v, "sonos") || strings.Contains(v, "roku") || strings.Contains(v, "playstation") || strings.Contains(h, "tv") || strings.Contains(h, "chromecast"):
-		return "media"
-	case strings.Contains(h, "iphone") || strings.Contains(h, "ipad") || strings.Contains(h, "android") || strings.Contains(h, "pixel") || strings.Contains(h, "galaxy"):
-		return "mobile"
-	case strings.Contains(v, "raspberry pi") || hasPort(22) && !hasPort(3389):
-		return "pc"
-	case hasPort(3389) || hasPort(445) || hasPort(135) || strings.Contains(v, "intel") || strings.Contains(v, "dell") || strings.Contains(v, "hp") || strings.Contains(v, "lenovo") || strings.Contains(v, "microsoft") || strings.Contains(v, "asus") || strings.Contains(v, "msi") || strings.Contains(v, "giga-byte"):
-		return "pc"
-	case strings.Contains(v, "apple") || strings.Contains(v, "samsung") || strings.Contains(v, "xiaomi") || strings.Contains(v, "huawei") || strings.Contains(v, "google"):
-		return "mobile"
+	blob := strings.ToLower(strings.Join([]string{
+		h.Vendor, h.Hostname, h.NetBIOSName, h.MDNSHostname,
+		h.UPNPName, h.UPNPMfg, h.UPNPModel, h.UPNPServer,
+		h.HTTPTitle, h.HTTPServer, h.TLSSubject, h.SSHBanner, h.RTSPServer,
+		strings.Join(h.MDNSServices, " "),
+	}, " | "))
+
+	v := strings.ToLower(h.Vendor)
+	reasons := []string{}
+	add := func(r string) {
+		if len(reasons) < 3 {
+			reasons = append(reasons, r)
+		}
 	}
-	return "unknown"
+
+	// Gateway check (highest priority).
+	if h.IsGateway {
+		add("Default gateway")
+		if strings.Contains(blob, "routeros") || strings.Contains(blob, "rosssh") || strings.Contains(v, "routerboard") || strings.Contains(v, "mikrotik") {
+			add("MikroTik/RouterOS")
+		} else if h.HTTPTitle != "" {
+			add(fmt.Sprintf("HTTP: %s", truncate(h.HTTPTitle, 28)))
+		}
+		return "router", 98, strings.Join(reasons, "; ")
+	}
+
+	// Routers / APs / Switches
+	if strings.Contains(blob, "rosssh") || strings.Contains(blob, "routeros") || strings.Contains(v, "routerboard") || strings.Contains(v, "mikrotik") || hasPort(8291) || hasPort(8728) {
+		add("MikroTik / RouterOS")
+		if hasPort(8291) {
+			add("WinBox 8291")
+		}
+		return "router", 95, strings.Join(reasons, "; ")
+	}
+	if strings.Contains(blob, "openwrt") || strings.Contains(blob, "opnsense") || strings.Contains(blob, "pfsense") || strings.Contains(blob, "dd-wrt") || strings.Contains(blob, "fritz!box") || strings.Contains(blob, "speedport") {
+		add("Router firmware signature")
+		return "router", 92, strings.Join(reasons, "; ")
+	}
+	if strings.Contains(blob, "unifi") || strings.Contains(v, "ubiquiti") || strings.Contains(blob, "access point") || strings.Contains(blob, "deco") || strings.Contains(blob, "omada") || strings.Contains(blob, "eap") {
+		add("AP / mesh signature")
+		return "ap", 85, strings.Join(reasons, "; ")
+	}
+	if strings.Contains(v, "cisco") || strings.Contains(v, "zyxel") || strings.Contains(v, "tp-link") || strings.Contains(v, "netgear") || strings.Contains(v, "d-link") || strings.Contains(v, "aruba") || strings.Contains(v, "juniper") || strings.Contains(v, "ruijie") {
+		if strings.Contains(blob, "switch") {
+			return "switch", 82, "Network vendor + switch hint"
+		}
+		if hasPort(80) || hasPort(443) || hasPort(22) {
+			return "router", 72, fmt.Sprintf("Network vendor (%s)", h.Vendor)
+		}
+	}
+
+	// Cameras / NVR
+	if hasPort(554) || hasPort(37777) || hasPort(34567) || strings.Contains(blob, "hikvision") || strings.Contains(blob, "dahua") || strings.Contains(blob, "reolink") || strings.Contains(blob, "onvif") || strings.Contains(blob, "ipcam") || strings.Contains(blob, "ip camera") || strings.Contains(blob, "nvr") || h.RTSPServer != "" {
+		if h.RTSPServer != "" {
+			add("RTSP: " + truncate(h.RTSPServer, 26))
+		} else if hasPort(554) {
+			add("RTSP port 554")
+		}
+		if strings.Contains(v, "hikvision") || strings.Contains(v, "dahua") || strings.Contains(v, "reolink") || strings.Contains(v, "axis") || strings.Contains(v, "amcrest") || strings.Contains(v, "ezviz") {
+			add("Vendor: " + h.Vendor)
+		}
+		return "camera", 90, strings.Join(reasons, "; ")
+	}
+
+	// Printers
+	if hasPort(9100) || hasPort(631) || hasPort(515) || strings.Contains(blob, "_ipp._tcp") || strings.Contains(blob, "_printer._tcp") || strings.Contains(v, "epson") || strings.Contains(v, "canon") || strings.Contains(v, "brother") || strings.Contains(v, "xerox") || strings.Contains(v, "lexmark") || strings.Contains(v, "kyocera") {
+		if hasPort(9100) {
+			add("JetDirect 9100")
+		} else if hasPort(631) {
+			add("IPP 631")
+		} else {
+			add("Printer signature")
+		}
+		return "printer", 90, strings.Join(reasons, "; ")
+	}
+
+	// NAS / Storage
+	if strings.Contains(blob, "synology") || strings.Contains(blob, "diskstation") || strings.Contains(blob, "qnap") || strings.Contains(blob, "truenas") || strings.Contains(blob, "freenas") || strings.Contains(blob, "unraid") || strings.Contains(blob, "my cloud") || hasPort(5000) && hasPort(5001) {
+		add("NAS signature")
+		return "nas", 92, strings.Join(reasons, "; ")
+	}
+
+	// VMs / Hypervisors
+	if hasPort(8006) || strings.Contains(blob, "proxmox") || strings.Contains(v, "vmware") || strings.Contains(v, "virtualbox") || strings.Contains(v, "hyper-v") || strings.Contains(v, "qemu") || strings.Contains(v, "xen") {
+		if hasPort(8006) {
+			return "server", 92, "Proxmox VE (8006)"
+		}
+		return "vm", 85, fmt.Sprintf("Hypervisor MAC (%s)", h.Vendor)
+	}
+
+	// IoT / Smart Home
+	if hasPort(1883) || hasPort(8883) || hasPort(8123) || strings.Contains(blob, "home assistant") || strings.Contains(blob, "shelly") || strings.Contains(blob, "tasmota") || strings.Contains(blob, "esphome") || strings.Contains(blob, "espressif") || strings.Contains(blob, "philips hue") || strings.Contains(blob, "tuya") || strings.Contains(blob, "sonoff") || strings.Contains(blob, "aqara") || strings.Contains(blob, "_matter._tcp") || strings.Contains(blob, "_hap._tcp") {
+		add("Smart home / IoT signature")
+		return "iot", 86, strings.Join(reasons, "; ")
+	}
+
+	// Media / TV / Audio / Consoles
+	if strings.Contains(blob, "_googlecast._tcp") || strings.Contains(blob, "_airplay._tcp") || strings.Contains(blob, "chromecast") || strings.Contains(blob, "sonos") || strings.Contains(blob, "roku") || strings.Contains(blob, "playstation") || strings.Contains(blob, "xbox") || strings.Contains(blob, "nintendo") || strings.Contains(blob, "apple tv") || strings.Contains(blob, "webos") || strings.Contains(blob, "bravia") || strings.Contains(blob, "samsung tv") || strings.Contains(blob, "shield") || strings.Contains(blob, "kodi") || strings.Contains(blob, "plex") {
+		add("Media / streaming signature")
+		return "media", 84, strings.Join(reasons, "; ")
+	}
+
+	// Servers / Linux appliances
+	if strings.Contains(v, "raspberry pi") || (hasPort(22) && !hasPort(3389) && !hasPort(135) && !hasPort(445)) || hasPort(3306) || hasPort(5432) || hasPort(6379) || hasPort(2049) {
+		if strings.Contains(v, "raspberry pi") {
+			add("Vendor: Raspberry Pi")
+		} else if hasPort(22) {
+			add("SSH service")
+		}
+		if h.SSHBanner != "" {
+			add(truncate(h.SSHBanner, 28))
+		}
+		return "server", 76, strings.Join(reasons, "; ")
+	}
+
+	// PCs / Workstations
+	if hasPort(3389) || hasPort(135) || hasPort(445) || h.NetBIOSName != "" || strings.Contains(blob, "_smb._tcp") || strings.Contains(blob, "_workstation._tcp") || h.TTL > 64 && h.TTL <= 128 {
+		if hasPort(3389) {
+			add("RDP 3389")
+		} else if hasPort(445) {
+			add("SMB 445")
+		} else if h.NetBIOSName != "" {
+			add("NetBIOS: " + h.NetBIOSName)
+		} else if h.TTL > 64 && h.TTL <= 128 {
+			add("Windows TTL hint")
+		}
+		return "pc", 80, strings.Join(reasons, "; ")
+	}
+
+	// Mobile devices
+	if strings.Contains(blob, "iphone") || strings.Contains(blob, "ipad") || strings.Contains(blob, "android") || strings.Contains(blob, "pixel") || strings.Contains(blob, "galaxy") || strings.Contains(blob, "oneplus") {
+		return "mobile", 82, "Hostname/service mobile hint"
+	}
+	if h.RandomizedMAC {
+		return "mobile", 40, "Randomized MAC (common on phones/laptops)"
+	}
+
+	if strings.Contains(v, "apple") || strings.Contains(v, "samsung") || strings.Contains(v, "xiaomi") || strings.Contains(v, "huawei") || strings.Contains(v, "google") || strings.Contains(v, "oppo") || strings.Contains(v, "motorola") {
+		return "mobile", 55, fmt.Sprintf("Vendor: %s", h.Vendor)
+	}
+	if strings.Contains(v, "intel") || strings.Contains(v, "liteon") || strings.Contains(v, "dell") || strings.Contains(v, "hewlett") || strings.Contains(v, "hp ") || strings.Contains(v, "lenovo") || strings.Contains(v, "asus") || strings.Contains(v, "micro-star") || strings.Contains(v, "giga-byte") || strings.Contains(v, "asrock") || strings.Contains(v, "realtek") {
+		return "pc", 60, fmt.Sprintf("Vendor: %s", h.Vendor)
+	}
+
+	return "unknown", 0, "Insufficient signals"
+}
+
+// GuessDeviceType preserves backwards compatibility for existing unit tests/callers.
+func GuessDeviceType(vendor, hostname string, openPorts []int, isGateway bool) string {
+	h := &models.Host{
+		Vendor:    vendor,
+		Hostname:  hostname,
+		OpenPorts: openPorts,
+		IsGateway: isGateway,
+	}
+	dt, _, _ := ClassifyHost(h)
+	return dt
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max-1] + "…"
 }

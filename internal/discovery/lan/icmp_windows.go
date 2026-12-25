@@ -16,7 +16,7 @@ var (
 
 const invalidHandleValue = ^uintptr(0)
 
-// icmpEchoReply mirrors ICMP_ECHO_REPLY on Windows (works for 64-bit layout via pointer-sized OptionsData).
+// icmpEchoReply mirrors ICMP_ECHO_REPLY on Windows.
 type icmpEchoReply struct {
 	Address       uint32
 	Status        uint32
@@ -35,11 +35,15 @@ type ipOptionInfo struct {
 	OptionsData uintptr
 }
 
-// icmpPing sends a single ICMP Echo Request via Windows iphlpapi.dll (no admin/raw sockets needed).
-func icmpPing(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64) {
+// PingOnce sends a single ICMP Echo Request via Windows iphlpapi.dll (no admin needed).
+func PingOnce(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64, ttl int) {
+	return icmpPing(destIP, timeout)
+}
+
+func icmpPing(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64, ttl int) {
 	dst, valid := ipToUint32LE(destIP)
 	if !valid {
-		return false, 0
+		return false, 0, 0
 	}
 	timeoutMs := uint32(timeout.Milliseconds())
 	if timeoutMs < 100 {
@@ -48,7 +52,7 @@ func icmpPing(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64) {
 
 	h, _, _ := procIcmpCreateFile.Call()
 	if h == 0 || h == invalidHandleValue {
-		return false, 0
+		return false, 0, 0
 	}
 	defer procIcmpCloseHandle.Call(h)
 
@@ -69,15 +73,15 @@ func icmpPing(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64) {
 	)
 	elapsed := float64(time.Since(start).Microseconds()) / 1000.0
 	if ret == 0 {
-		return false, 0
+		return false, 0, 0
 	}
 
 	reply := (*icmpEchoReply)(unsafe.Pointer(&replyBuf[0]))
 	if reply.Status != 0 { // IP_SUCCESS = 0
-		return false, 0
+		return false, 0, 0
 	}
 	if reply.RoundTripTime > 0 && elapsed < float64(reply.RoundTripTime) {
 		elapsed = float64(reply.RoundTripTime)
 	}
-	return true, elapsed
+	return true, elapsed, int(reply.Options.TTL)
 }

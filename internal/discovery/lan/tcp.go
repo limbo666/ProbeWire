@@ -2,6 +2,7 @@ package lan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sort"
@@ -9,13 +10,14 @@ import (
 	"time"
 )
 
-// probePorts quickly checks the provided TCP ports on a host using bounded parallelism.
+// probePorts checks the provided TCP ports on a host using gentle bounded parallelism
+// and retries once on timeouts (skipping retries on immediate RST/refused) for consistent results.
 func probePorts(ctx context.Context, ip string, ports []int, timeout time.Duration) []int {
 	if len(ports) == 0 {
 		return nil
 	}
-	if timeout < 120*time.Millisecond {
-		timeout = 120 * time.Millisecond
+	if timeout < 350*time.Millisecond {
+		timeout = 350 * time.Millisecond
 	}
 
 	var (
@@ -23,7 +25,7 @@ func probePorts(ctx context.Context, ip string, ports []int, timeout time.Durati
 		open []int
 		wg   sync.WaitGroup
 	)
-	sem := make(chan struct{}, 8)
+	sem := make(chan struct{}, 4)
 
 	for _, port := range ports {
 		if ctx.Err() != nil {
@@ -34,13 +36,33 @@ func probePorts(ctx context.Context, ip string, ports []int, timeout time.Durati
 		go func(p int) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			dialer := net.Dialer{Timeout: timeout}
-			conn, err := dialer.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", ip, p))
-			if err == nil {
-				_ = conn.Close()
-				mu.Lock()
-				open = append(open, p)
-				mu.Unlock()
+
+			addr := fmt.Sprintf("%s:%d", ip, p)
+			for attempt := 0; attempt < 2; attempt++ {
+				if ctx.Err() != nil {
+					return
+				}
+				dialer := net.Dialer{Timeout: timeout}
+				conn, err := dialer.DialContext(ctx, "tcp", addr)
+				if err == nil {
+					_ = conn.Close()
+					mu.Lock()
+					open = append(open, p)
+					mu.Unlock()
+					return
+				}
+				// Only retry on timeout — immediate RST/refused means port is definitely closed.
+				var ne net.Error
+				if !errors.As(err, &ne) || !ne.Timeout() {
+					return
+				}
+				if attempt == 0 {
+					select {
+					case <-ctx.Done():
+						return
+					case <-time.After(60 * time.Millisecond):
+					}
+				}
 			}
 		}(port)
 	}
@@ -58,8 +80,8 @@ func tcpAlive(ctx context.Context, ip string, ports []int, timeout time.Duration
 	if len(quick) > 4 {
 		quick = []int{80, 443, 445, 22}
 	}
-	if timeout > 250*time.Millisecond {
-		timeout = 250 * time.Millisecond
+	if timeout > 350*time.Millisecond {
+		timeout = 350 * time.Millisecond
 	}
 
 	for _, p := range quick {

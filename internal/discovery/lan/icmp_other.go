@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
-func icmpPing(_ net.IP, _ time.Duration) (bool, float64) {
-	return false, 0
+func PingOnce(_ net.IP, _ time.Duration) (bool, float64, int) {
+	return false, 0, 0
+}
+
+func icmpPing(_ net.IP, _ time.Duration) (bool, float64, int) {
+	return false, 0, 0
 }
