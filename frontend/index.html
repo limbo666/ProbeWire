@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>probewire</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Control Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" opacity="0.35" />
+            <circle cx="12" cy="12" r="5" opacity="0.65" />
+            <circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none" />
+            <path d="M12 12 L18.5 5.5" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">probewire</span>
+          <span id="versionBadge" class="version-pill">v0.1.0</span>
+        </div>
+      </div>
+
+      <div class="scan-controls">
+        <div class="control-group">
+          <label for="adapterSelect">Adapter</label>
+          <select id="adapterSelect" title="Select active network adapter"></select>
+        </div>
+
+        <div class="control-group cidr-group">
+          <label for="cidrInput">Target CIDR</label>
+          <input id="cidrInput" type="text" placeholder="192.168.1.0/24" spellcheck="false" />
+        </div>
+
+        <button id="refreshAdaptersBtn" class="btn btn-icon" title="Refresh network adapters" aria-label="Refresh adapters">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" stroke-linecap="round" />
+            <polyline points="21 3 21 9 15 9" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+
+        <button id="optionsBtn" class="btn btn-ghost" title="Scan options">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span>Options</span>
+        </button>
+
+        <button id="scanBtn" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" stroke="none" />
+          </svg>
+          <span>Scan</span>
+        </button>
+
+        <button id="stopBtn" class="btn btn-danger hidden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />
+          </svg>
+          <span>Stop</span>
+        </button>
+
+        <div class="export-menu">
+          <button id="exportBtn" class="btn btn-ghost" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke-linecap="round" />
+              <polyline points="7 10 12 15 17 10" stroke-linecap="round" stroke-linejoin="round" />
+              <line x1="12" y1="15" x2="12" y2="3" stroke-linecap="round" />
+            </svg>
+            <span>Export</span>
+          </button>
+          <div id="exportDropdown" class="dropdown hidden">
+            <button id="exportCsvBtn" class="dropdown-item">Export CSV (.csv)</button>
+            <button id="exportJsonBtn" class="dropdown-item">Export JSON (.json)</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Collapsible Scan Options Panel -->
+    <section id="optionsPanel" class="options-panel hidden">
+      <div class="options-grid">
+        <label class="toggle-chip"><input type="checkbox" id="optArp" checked /> Layer-2 ARP</label>
+        <label class="toggle-chip"><input type="checkbox" id="optIcmp" checked /> ICMP Ping</label>
+        <label class="toggle-chip"><input type="checkbox" id="optTcp" checked /> TCP Quick Ports</label>
+        <label class="toggle-chip"><input type="checkbox" id="optDns" checked /> Reverse DNS</label>
+        <div class="num-field">
+          <label for="optTimeout">Timeout (ms)</label>
+          <input id="optTimeout" type="number" min="100" max="5000" step="50" value="450" />
+        </div>
+        <div class="num-field">
+          <label for="optConcurrency">Workers</label>
+          <input id="optConcurrency" type="number" min="4" max="128" step="4" value="64" />
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Strip -->
+    <section class="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Online Hosts</span>
+        <span id="kpiHosts" class="kpi-value">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Gateway</span>
+        <span id="kpiGateway" class="kpi-value mono">—</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Private / Random MAC</span>
+        <span id="kpiPrivate" class="kpi-value">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Open Ports Found</span>
+        <span id="kpiPorts" class="kpi-value">0</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Scan Duration</span>
+        <span id="kpiDuration" class="kpi-value">—</span>
+      </div>
+    </section>
+
+    <!-- Live Scan Progress Bar -->
+    <div id="progressWrap" class="progress-wrap hidden">
+      <div class="progress-meta">
+        <span id="progressPhase">Scanning...</span>
+        <span id="progressStats" class="mono">0% • 0/0 • Found: 0</span>
+      </div>
+      <div class="progress-track">
+        <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <!-- Search & Filter Bar -->
+    <section class="toolbar">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="7" />
+          <line x1="16.65" y1="16.65" x2="21" y2="21" stroke-linecap="round" />
+        </svg>
+        <input id="searchInput" type="text" placeholder="Search IP, hostname, MAC, vendor, port..." />
+        <button id="clearSearchBtn" class="clear-btn hidden" title="Clear search">×</button>
+      </div>
+      <div id="filterChips" class="filter-chips">
+        <button class="chip active" data-filter="all">All</button>
+        <button class="chip" data-filter="router">Routers</button>
+        <button class="chip" data-filter="pc">PCs</button>
+        <button class="chip" data-filter="mobile">Mobile</button>
+        <button class="chip" data-filter="iot">IoT</button>
+        <button class="chip" data-filter="printer">Printers</button>
+        <button class="chip" data-filter="private">Private MAC</button>
+      </div>
+    </section>
+
+    <!-- Main Split Layout: Table + Inspector Drawer -->
+    <main class="main-area">
+      <div class="table-container">
+        <table class="host-table">
+          <thead>
+            <tr>
+              <th data-sort="online" class="col-status">Status</th>
+              <th data-sort="ip">IP Address</th>
+              <th data-sort="hostname">Hostname</th>
+              <th data-sort="mac">MAC Address</th>
+              <th data-sort="vendor">Vendor</th>
+              <th data-sort="deviceType">Type</th>
+              <th data-sort="rttMs" class="col-num">RTT</th>
+              <th data-sort="ports">Open Ports</th>
+              <th>Via</th>
+            </tr>
+          </thead>
+          <tbody id="hostTableBody"></tbody>
+        </table>
+
+        <div id="emptyState" class="empty-state">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="5" />
+              <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+              <path d="M12 12 L18.5 5.5" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h3>Ready to discover your network</h3>
+          <p>Select an adapter or enter a CIDR range above, then press <strong>Scan</strong>.</p>
+        </div>
+      </div>
+
+      <!-- Host Inspector Slide-over -->
+      <aside id="inspector" class="inspector hidden" aria-label="Host Inspector">
+        <div class="inspector-header">
+          <div>
+            <div id="inspTitle" class="insp-title mono">—</div>
+            <div id="inspSubtitle" class="insp-subtitle">—</div>
+          </div>
+          <button id="closeInspectorBtn" class="btn btn-icon" aria-label="Close inspector">×</button>
+        </div>
+        <div id="inspBody" class="inspector-body"></div>
+        <div id="inspActions" class="inspector-actions"></div>
+      </aside>
+    </main>
+
+    <!-- Status Bar -->
+    <footer class="statusbar">
+      <div class="status-left">
+        <span id="statusDot" class="dot dot-idle"></span>
+        <span id="statusText">Ready</span>
+      </div>
+      <div class="status-right">
+        <span class="roadmap-hint">v0.1.0 LAN Engine (ARP • ICMP • TCP • rDNS • OUI) &nbsp;|&nbsp; Next: mDNS/UPnP &amp; WLAN Analyzer</span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
