@@ -38,6 +38,14 @@ export function ClearUnkeptFingerprints() {
   return window['go']['main']['App']['ClearUnkeptFingerprints']();
 }
 
+export function CompareCurrentWithFile(arg1) {
+  return window['go']['main']['App']['CompareCurrentWithFile'](arg1);
+}
+
+export function CompareSnapshotFiles(arg1, arg2) {
+  return window['go']['main']['App']['CompareSnapshotFiles'](arg1, arg2);
+}
+
 export function DefaultConfig() {
   return window['go']['main']['App']['DefaultConfig']();
 }
@@ -60,6 +68,14 @@ export function ExportBackup() {
 
 export function ExportCSV() {
   return window['go']['main']['App']['ExportCSV']();
+}
+
+export function ExportDiffCSV(arg1, arg2) {
+  return window['go']['main']['App']['ExportDiffCSV'](arg1, arg2);
+}
+
+export function ExportDiffJSON(arg1) {
+  return window['go']['main']['App']['ExportDiffJSON'](arg1);
 }
 
 export function ExportEventsCSV() {
@@ -184,6 +200,10 @@ export function OpenSSH(arg1) {
 
 export function OpenURL(arg1) {
   return window['go']['main']['App']['OpenURL'](arg1);
+}
+
+export function PickSnapshotFile(arg1) {
+  return window['go']['main']['App']['PickSnapshotFile'](arg1);
 }
 
 export function PingHost(arg1, arg2, arg3) {

@@ -18,6 +18,7 @@ import (
 	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
+	"github.com/probewire/probewire/internal/diff"
 	"github.com/probewire/probewire/internal/discovery/lan"
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/models"
@@ -184,6 +185,53 @@ func main() {
 			fatal(err)
 		}
 		fmt.Printf("Sent Wake-on-LAN magic packet to %s (%s:%d)\n", mac, *bcast, *port)
+
+	case "diff":
+		fs := flag.NewFlagSet("diff", flag.ExitOnError)
+		format := fs.String("format", "table", "Output format: table | json | csv")
+		showAll := fs.Bool("all", false, "Include unchanged hosts in table/csv output")
+		outFile := fs.String("out", "", "Optional output file path")
+		if len(os.Args) < 4 {
+			fatal(fmt.Errorf("usage: probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]"))
+		}
+		oldPath, newPath := os.Args[2], os.Args[3]
+		_ = fs.Parse(os.Args[4:])
+		oldHosts, oldLabel, err := diff.LoadHosts(oldPath)
+		if err != nil {
+			fatal(err)
+		}
+		newHosts, newLabel, err := diff.LoadHosts(newPath)
+		if err != nil {
+			fatal(err)
+		}
+		rep := diff.Compare(oldHosts, newHosts, oldLabel, newLabel)
+		switch strings.ToLower(*format) {
+		case "json":
+			data, err := diff.ToJSON(rep)
+			if err != nil {
+				fatal(err)
+			}
+			outputBytes(*outFile, data)
+		case "csv":
+			data, err := diff.ToCSV(rep, *showAll)
+			if err != nil {
+				fatal(err)
+			}
+			outputBytes(*outFile, data)
+		default:
+			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+			fmt.Fprintln(w, "STATUS\tIP\tMAC\tNAME\tVENDOR\tDETAILS")
+			for _, it := range rep.Items {
+				if it.Status == "unchanged" && !*showAll {
+					continue
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
+					strings.ToUpper(it.Status), emptyDash(it.IP), emptyDash(it.MAC), emptyDash(it.Name), emptyDash(it.Vendor), it.Details)
+			}
+			_ = w.Flush()
+			fmt.Printf("\nDiff summary: +%d added, -%d removed, ~%d changed, =%d unchanged (old=%d, new=%d)\n",
+				rep.AddedCount, rep.RemovedCount, rep.ChangedCount, rep.UnchangedCount, rep.BaseCount, rep.TargetCount)
+		}
 
 	case "conflict":
 		fs := flag.NewFlagSet("conflict", flag.ExitOnError)
@@ -814,6 +862,7 @@ Usage:
                       [--popup] [--sound] [--webhook URL] [--script cmd] [--ignore-private]
   probewire-cli action-test [--popup] [--popup-corner ...] [--popup-sec 6] [--popup-theme dark|light]
                             [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--script cmd]
+  probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]

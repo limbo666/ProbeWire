@@ -2,6 +2,17 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [0.8.0] - 2026-12-25
+### Added
+- **Snapshot Diff Compare** (`internal/diff`, **Tools → Snapshot Diff Compare**, CLI `diff`):
+  - Compare any two saved ProbeWire JSON exports (supports both full `ScanSummary` and raw `[]Host` arrays) — or compare the **Current Scan** directly against a saved baseline JSON.
+  - Reports **ADDED**, **REMOVED**, **CHANGED** (IP/MAC shift, opened/closed TCP ports, name/type changes), and **UNCHANGED** hosts with duplicate-MAC-safe keying (`ip:<IP>` when shared across multiple IPs).
+  - Filter by status (`Changes only`, `Added`, `Removed`, `Changed`, `Include unchanged`), inline **`?`** help popover, and **Export CSV / JSON**.
+  - **CLI:** `probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]`.
+- **Automatic Scanning on Startup & Network Switch:** grouped into a self-explanatory **Automatic Scanning** box in **Options… → General** (*Scan automatically when ProbeWire starts or switches networks*, with an indented *Only scan saved or named networks* sub-option that disables automatically when turned off). Automatically triggers when **Background Guard** detects a switch to a different known/named network fingerprint (refreshing adapters/targets first, skipping unknown Wi-Fi when restricted).
+- **Portable ZIP Release Packaging & SHA-256 Checksums:** `.github/workflows/release.yml` now runs `go test ./internal/...`, bundles `probewire.exe`, `probewire-cli.exe`, `README.md`, `LICENSE`, `CHANGELOG.md`, and `docs/USER_GUIDE.md` into `probewire-v<ver>-windows-amd64.zip`, generates `SHA256SUMS.txt`, and publishes highlighted release notes from `docs/RELEASE_NOTES.md`.
+- **Documentation & Screenshots:** refreshed `README.md` with four `v0.8.0` screenshots (Watch Monitor, Wi-Fi Analyzer, Tools Snapshot Diff Compare, and Options General) and updated `docs/USER_GUIDE.md`.
+
 ## [0.7.0] - 2026-12-25
 ### Added
 - **Native Windows System Tray** (`internal/tray`, zero extra deps via `shell32.dll!Shell_NotifyIconW`):

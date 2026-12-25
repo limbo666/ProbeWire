@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.7.0-0e639c" alt="Version 0.7.0" />
+  <img src="https://img.shields.io/badge/version-0.8.0-0e639c" alt="Version 0.8.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -27,11 +27,26 @@
 
 ![ProbeWire Monitor — Continuous Watch Mode](assets/screenshots/watch-monitor.png)
 
-> *ProbeWire in continuous Watch Mode on a `192.168.1.0/24` LAN — resolving real IEEE vendors (`TIBRO Corp.`, `Routerboard.com`, `Sichuan AI-Link`), HTTP titles (`Starlink`, `RouterOS`), duplicate-MAC flags, private/randomized MACs, and tracking a `MISS 1` sleeping Wi-Fi device.*
+> *ProbeWire v0.8.0 in continuous Watch Mode — showing live `ONLINE`, `CHANGED`, `NEW`, `MISS 1`, and `OFFLINE` highlights, Color tags, `GW`/`SELF`/`DUP`/`PRIV` badges, `Rel.` reliability percentages, `Columns ▾`, and the `TARGET` / `SCAN` / `SITE` toolbar.*
+
+### Screenshots
+
+| Wi-Fi Analyzer (`wlanapi.dll`) | Tools — Snapshot Diff Compare & IP Conflict |
+| :---: | :---: |
+| ![ProbeWire Wi-Fi Analyzer](assets/screenshots/wifi-analyzer.png) | ![ProbeWire Snapshot Diff Compare](assets/screenshots/tools-diff.png) |
+
+| Program Options (`Ctrl+,`) — General & Automatic Scanning |
+| :---: |
+| ![ProbeWire Options — General & Automatic Scanning](assets/screenshots/options-general.png) |
 
 ---
 
-## Key Features (v0.7.0)
+## Key Features (v0.8.0)
+
+- **Snapshot Diff Compare** (**Tools → Snapshot Diff Compare**, CLI `diff`):
+  - Compare any two saved JSON exports (or live **Current Scan** vs. a baseline file) to inspect **Added**, **Removed**, **IP/MAC Changed**, and **Port Diffs**, with duplicate-MAC safety and CSV/JSON export.
+- **Automatic Scanning (Startup & Network Switch)** (**Options… → General**):
+  - **Scan automatically when ProbeWire starts or switches networks**, with an indented **Only scan saved or named networks** sub-option so trusted sites auto-scan while unfamiliar cafe/hotel Wi-Fi stays quiet.
 
 - **Native Windows System Tray** (`internal/tray`, zero extra dependencies):
   - Live Watch tooltip, left/double-click restore, right-click menu (**Start/Stop Watch**, **Run Scan Now**, **Host Diagnostic…**, **Wi-Fi Analyzer**, **Actions Enabled**, **Corner Popups**, **Alert Sound**, **Snooze Alerts (1h)**, **Events**, **Options…**, **Exit ProbeWire**), and optional **Minimize to System Tray on close (`×`)**.
@@ -86,8 +101,11 @@
 
 ## Quick Start
 
-### Option 1: Download Prebuilt Windows Binaries
-Grab `probewire.exe` (GUI) and `probewire-cli.exe` (CLI) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page and run `probewire.exe` directly — no installer required.
+### Option 1: Download Prebuilt Windows Portable ZIP
+Grab **`probewire-v0.8.0-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
+
+> *Verify checksum:* `Get-FileHash .\probewire-v0.8.0-windows-amd64.zip -Algorithm SHA256`  
+> *Note:* Unsigned open-source builds may show a one-time Windows SmartScreen prompt on first launch (click **More info → Run anyway**), or build directly from source below.
 
 ### Option 2: Build from Source (Windows)
 Requirements: **Go 1.26+**, **Node.js LTS**, and **Wails CLI v2**.
@@ -151,6 +169,10 @@ For the full walkthrough, see [**docs/USER_GUIDE.md**](docs/USER_GUIDE.md).
 .\probewire-cli.exe adapters
 .\probewire-cli.exe fingerprint
 
+# Compare two saved JSON scan exports
+.\dist\probewire-cli.exe diff old-scan.json new-scan.json
+.\dist\probewire-cli.exe diff old-scan.json new-scan.json --format csv --out diff.csv
+
 # Active IP conflict check (+ Windows Event Log ID 4199)
 .\probewire-cli.exe conflict 192.168.1.1 --samples 5 --win-events
 
@@ -191,19 +213,28 @@ ProbeWire/
 │   ├── core/                # Shared Engine facade
 │   ├── models/              # Host, Profile, Monitor, Event, Diag structs
 │   ├── netinfo/             # Windows adapter & default gateway discovery
-│   ├── discovery/lan/       # Two-phase scanner, ICMP, SendARP, TCP, target parser
-│   ├── discovery/probe/     # mDNS, SSDP/UPnP, NetBIOS, HTTP/TLS/SSH/RTSP banners
-│   ├── fingerprint/         # Embedded 59k IEEE OUI DB & device classifier
-│   ├── monitor/             # Continuous watch tracker, hysteresis, reliability & diff events
-│   ├── diag/                # Host reliability diagnostic runner (+ live conflict detection)
-│   ├── conflict/            # Active multi-sample IP conflict probe & Event ID 4199 reader
-│   ├── netfp/               # Portable network fingerprinting & saved remarks store
-│   ├── store/               # Network Profiles, annotations & opt-in persistence
-│   ├── utilities/           # Wake-on-LAN, multi-ping, subnet calculator
-│   └── export/              # CSV & JSON exporters
-├── frontend/                # Classic responsive desktop UI (Vite, Dark/Light)
-├── assets/                  # Logo & README screenshots
-├── docs/USER_GUIDE.md       # Detailed how-to guide
+│   │   ├── discovery/
+│   │   ├── lan/         # Two-phase scanner, ICMP, SendARP, TCP, target parser
+│   │   ├── probe/       # mDNS, SSDP/UPnP, NetBIOS, HTTP/TLS/SSH/RTSP banners
+│   │   └── wlan/        # Native Windows wlanapi.dll survey, IE parser & channel advisor
+│   ├── fingerprint/     # Embedded 59k IEEE OUI DB & device classifier
+│   ├── monitor/         # Continuous watch tracker, hysteresis, reliability & diff events
+│   ├── bgwatch/         # Background Guard (passive mDNS/SSDP, heartbeat, net-change hook)
+│   ├── actions/         # Automated Event Actions (Corner Popup, Sound, Webhook, Script, Rules)
+│   ├── diff/            # Snapshot Diff Compare (JSON/CSV export, duplicate-MAC safe)
+│   ├── diag/            # Host reliability diagnostic runner (+ live conflict detection)
+│   ├── conflict/        # Active multi-sample IP conflict probe & Event ID 4199 reader
+│   ├── netfp/           # Portable network fingerprinting & saved remarks store
+│   ├── store/           # Network Profiles, annotations & opt-in persistence
+│   ├── tray/            # Native Win32 Shell_NotifyIconW system tray & context menu
+│   ├── autostart/       # Per-user HKCU Run (--tray) startup helper
+│   ├── winbounds/       # Multi-monitor window position/size memory
+│   ├── executil/        # CREATE_NO_WINDOW helper for silent subprocess execution
+│   ├── utilities/       # Wake-on-LAN, multi-ping, subnet calculator
+│   └── export/          # CSV & JSON exporters
+├── frontend/            # Classic responsive desktop UI (Vite, Dark/Light)
+├── assets/              # Logo & README screenshots
+├── docs/                # USER_GUIDE.md & RELEASE_NOTES.md
 ├── scripts/                 # Local Windows build scripts
 └── .github/workflows/       # Automated tag-based Windows release workflow
 ```
@@ -219,8 +250,8 @@ ProbeWire/
 - **v0.5.0** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparkline, congestion & overlap chart, best-channel advisor, roaming log, CSV export, CLI `wifi` subcommands)
 - **v0.6.0** — **Automated Event Actions** (Popup / Sound / Webhook / silent Script on Watch events, Ignore Rules, Per-Host Rules for known hosts, `action-test`), Quick Edit Device dialog, reliable double-click IP/Name actions
 - **v0.7.0** — **Native Windows System Tray** (zero-dep `Shell_NotifyIconW`, live tooltip, quick mute/snooze/toggle context menu, opt-in minimize-to-tray, double-click corner popup to focus)
-- **Next (v0.8.0)** — **Snapshot Diff Compare** (compare any two saved JSON scans side-by-side)
-- **Planned (v0.9.0)** — **Interactive Network Topology View** (Gateway → AP/Switch → Hosts map)
+- **v0.8.0** — **Snapshot Diff Compare** (`internal/diff`, **Tools** card, CLI `diff`, CSV/JSON export)
+- **Next (v0.9.0)** — **Interactive Network Topology View** (Gateway → AP/Switch → Hosts map)
 - **Planned (v1.0.0)** — Universal **SNMP v1/v2c** inventory (switches, routers, printers, NAS, UPS) + optional vendor AP/router APIs
 
 ---

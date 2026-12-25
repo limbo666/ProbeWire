@@ -331,6 +331,7 @@ function applySettingsToOptionsUI(s) {
   el('setGroupByColor').checked = !!s.groupByColor;
   if (el('setScanOnStartup')) el('setScanOnStartup').checked = !!s.scanOnStartup;
   if (el('setScanStartupKnown')) el('setScanStartupKnown').checked = s.scanOnStartupKnownOnly !== false;
+  syncAutoScanSubOption();
   const closeAct = s.closeAction || (s.minimizeToTray ? 'tray' : '');
   if (el('setCloseAction')) el('setCloseAction').value = closeAct;
   getApp()?.GetAutoStart?.().then((on) => { if (el('setAutoStart')) el('setAutoStart').checked = !!on; });
@@ -451,6 +452,31 @@ async function handleSwitchProfile(id) {
   } catch (e) { toast(`Switch failed: ${e}`, 3500); }
 }
 
+function syncAutoScanSubOption() {
+  const on = !!el('setScanOnStartup')?.checked;
+  const sub = el('setScanStartupKnown');
+  const wrap = el('setScanStartupKnownWrap');
+  if (sub) sub.disabled = !on;
+  if (wrap) wrap.classList.toggle('is-disabled', !on);
+}
+
+function isKnownOrNamedFP(det) {
+  return !!(det && (det.known || det.keep || (det.name || '').trim()));
+}
+
+function maybeAutoScan(det, reasonLabel) {
+  if (!state.settings?.scanOnStartup) return;
+  if (state.settings.scanOnStartupKnownOnly !== false && !isKnownOrNamedFP(det)) return;
+  if (!el('targetsInput')?.value.trim()) return;
+  setTimeout(() => {
+    if (!state.scanning) {
+      const label = det?.name ? `"${det.name}"` : (det?.cidr || 'network');
+      toast(`${reasonLabel}: auto-scanning ${label}…`, 2500);
+      el('scanBtn')?.click();
+    }
+  }, 350);
+}
+
 async function init() {
   const app = getApp();
   if (!app) { setStatus('Preview mode (no Wails backend)'); return; }
@@ -481,10 +507,7 @@ async function init() {
       updateStatusFP(det);
     } catch {}
     if (state.settings.scanOnStartup && el('targetsInput').value.trim()) {
-      const allowAuto = !state.settings.scanOnStartupKnownOnly || !!state.activeFP?.known;
-      if (allowAuto) {
-        setTimeout(() => { if (!state.scanning) el('scanBtn')?.click(); }, 350);
-      }
+      maybeAutoScan(state.activeFP, 'Startup');
     }
   } catch (err) {
     toast(`Init error: ${err}`, 4000);
@@ -2236,6 +2259,17 @@ const HELP_CONTENT = {
       </ul>
       <div class="hp-note">Click <strong>Test Sound / Webhook / Script</strong> to verify delivery before starting Watch Mode.</div>`
   },
+  diff: {
+    title: 'Snapshot Diff Compare',
+    html: `
+      <p>Compare two saved ProbeWire JSON scan files — or your <strong>Current Scan</strong> against an older saved baseline.</p>
+      <ul>
+        <li><strong>ADDED (green):</strong> new device appeared in Target.</li>
+        <li><strong>REMOVED (red):</strong> device from Baseline is missing in Target.</li>
+        <li><strong>CHANGED (blue):</strong> IP/MAC shift, opened or closed TCP ports, or name/type change.</li>
+      </ul>
+      <div class="hp-note">Accepts both full <code>ScanSummary</code> JSON exports and plain host arrays. Duplicate MACs are keyed by IP to prevent false IP-change alerts.</div>`
+  },
   conflict: {
     title: 'IP Conflict Detection (Safe Mode)',
     html: `
@@ -2480,7 +2514,86 @@ async function runConflictCheck(targetIP) {
     }
   });
 
+  // Snapshot Diff Compare controls
+  let lastDiffReport = null;
+  const renderDiffTable = () => {
+    const tbody = el('diffTableBody');
+    if (!tbody || !lastDiffReport) return;
+    const mode = el('diffFilterSel')?.value || 'changes';
+    const items = (lastDiffReport.items || []).filter((it) => {
+      if (mode === 'all') return true;
+      if (mode === 'changes') return it.status !== 'unchanged';
+      return it.status === mode;
+    });
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="tag-muted" style="padding:10px;text-align:center">No matching differences.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map((it) => {
+      const cls = `diff-row-${it.status}`;
+      const badgeCls = it.status === 'added' ? 'state-online' : (it.status === 'removed' ? 'state-offline' : (it.status === 'changed' ? 'state-changed' : 'state-baseline'));
+      return `<tr class="${cls}">
+        <td><span class="state-pill ${badgeCls}">${esc(it.status.toUpperCase())}</span></td>
+        <td class="mono">${esc(it.ip || '—')}</td>
+        <td class="mono">${esc(it.mac || '—')}</td>
+        <td>${esc(it.name || '—')}</td>
+        <td>${esc(it.vendor || '—')}</td>
+        <td class="mono">${esc(it.details || '')}</td>
+      </tr>`;
+    }).join('');
+  };
+
+  el('diffPickBaseBtn')?.addEventListener('click', async () => {
+    try {
+      const p = await getApp()?.PickSnapshotFile('Select Baseline (Old) Snapshot JSON');
+      if (p) el('diffBasePath').value = p;
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('diffPickTargetBtn')?.addEventListener('click', async () => {
+    try {
+      const p = await getApp()?.PickSnapshotFile('Select Target (New) Snapshot JSON');
+      if (p) el('diffTargetPath').value = p;
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('diffUseCurBtn')?.addEventListener('click', () => {
+    el('diffTargetPath').value = '@current';
+    toast('Target set to live Current Scan', 1800);
+  });
+  el('diffFilterSel')?.addEventListener('change', renderDiffTable);
+  el('diffRunBtn')?.addEventListener('click', async () => {
+    const base = (el('diffBasePath').value || '').trim();
+    const target = (el('diffTargetPath').value || '').trim();
+    if (!base) return toast('Pick a Baseline (Old) JSON snapshot first', 2500);
+    try {
+      const rep = (!target || target === '@current')
+        ? await getApp()?.CompareCurrentWithFile(base)
+        : await getApp()?.CompareSnapshotFiles(base, target);
+      lastDiffReport = rep;
+      el('diffSummaryText').textContent = `+${rep.addedCount} added · -${rep.removedCount} removed · ~${rep.changedCount} changed · =${rep.unchangedCount} unchanged`;
+      el('diffExportCsvBtn').disabled = false;
+      el('diffExportJsonBtn').disabled = false;
+      renderDiffTable();
+    } catch (e) {
+      toast(`Diff failed: ${e}`, 4000);
+    }
+  });
+  el('diffExportCsvBtn')?.addEventListener('click', async () => {
+    if (!lastDiffReport) return;
+    try {
+      const p = await getApp()?.ExportDiffCSV(lastDiffReport, el('diffFilterSel')?.value === 'all');
+      if (p) toast(`Saved Diff CSV: ${p}`);
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('diffExportJsonBtn')?.addEventListener('click', async () => {
+    if (!lastDiffReport) return;
+    try {
+      const p = await getApp()?.ExportDiffJSON(lastDiffReport);
+      if (p) toast(`Saved Diff JSON: ${p}`);
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+
   // Event Actions controls
+  el('setScanOnStartup')?.addEventListener('change', syncAutoScanSubOption);
   el('setAutoStart')?.addEventListener('change', async () => {
     try {
       const on = !!el('setAutoStart').checked;
@@ -2686,7 +2799,15 @@ async function runConflictCheck(targetIP) {
       applyMonitorConfigToUI(s.monitor);
       if (el('setCloseAction')) el('setCloseAction').value = s.closeAction || (s.minimizeToTray ? 'tray' : '');
     });
-    rt.EventsOn('netfp:active', (det) => { state.activeFP = det; updateStatusFP(det); });
+    rt.EventsOn('netfp:active', async (det) => {
+      const prevId = state.activeFP?.id || '';
+      state.activeFP = det;
+      updateStatusFP(det);
+      if (det && det.id && prevId && det.id !== prevId) {
+        await loadAdapters();
+        maybeAutoScan(det, 'Network switched');
+      }
+    });
     rt.EventsOn('monitor:event', (ev) => {
       state.events.unshift(ev); if (state.events.length > 1000) state.events.pop();
       if (document.getElementById('view-events').classList.contains('active')) renderEvents();

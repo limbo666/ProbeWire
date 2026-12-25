@@ -15,6 +15,7 @@ import (
 	"github.com/probewire/probewire/internal/conflict"
 	"github.com/probewire/probewire/internal/core"
 	"github.com/probewire/probewire/internal/diag"
+	"github.com/probewire/probewire/internal/diff"
 	"github.com/probewire/probewire/internal/discovery/lan"
 	"github.com/probewire/probewire/internal/discovery/wlan"
 	"github.com/probewire/probewire/internal/executil"
@@ -1405,6 +1406,87 @@ func (a *App) ExportWiFiCSV() (string, error) {
 			ap.StationCount, ap.ChannelUtilPct, ap.IsConnected)
 	}
 	if err := export.WriteFile(path, []byte(sb.String())); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ── Snapshot Diff Compare APIs ───────────────────────────────────────────────
+
+// PickSnapshotFile opens a native file picker for a ProbeWire JSON scan snapshot.
+func (a *App) PickSnapshotFile(title string) (string, error) {
+	if title == "" {
+		title = "Select ProbeWire Snapshot JSON"
+	}
+	return wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title:   title,
+		Filters: []wailsRuntime.FileFilter{{DisplayName: "JSON Files (*.json)", Pattern: "*.json"}},
+	})
+}
+
+// CompareSnapshotFiles loads two saved JSON snapshots and computes host/port differences.
+func (a *App) CompareSnapshotFiles(basePath, targetPath string) (diff.Report, error) {
+	oldHosts, oldLabel, err := diff.LoadHosts(strings.TrimSpace(basePath))
+	if err != nil {
+		return diff.Report{}, fmt.Errorf("baseline snapshot: %w", err)
+	}
+	newHosts, newLabel, err := diff.LoadHosts(strings.TrimSpace(targetPath))
+	if err != nil {
+		return diff.Report{}, fmt.Errorf("target snapshot: %w", err)
+	}
+	return diff.Compare(oldHosts, newHosts, oldLabel, newLabel), nil
+}
+
+// CompareCurrentWithFile compares the live in-memory scan results against a saved baseline JSON snapshot.
+func (a *App) CompareCurrentWithFile(basePath string) (diff.Report, error) {
+	oldHosts, oldLabel, err := diff.LoadHosts(strings.TrimSpace(basePath))
+	if err != nil {
+		return diff.Report{}, fmt.Errorf("baseline snapshot: %w", err)
+	}
+	a.mu.Lock()
+	curHosts := append([]models.Host(nil), a.lastScan.Hosts...)
+	a.mu.Unlock()
+	if len(curHosts) == 0 {
+		return diff.Report{}, fmt.Errorf("no current scan results loaded — run a Scan first or pick a Target JSON file")
+	}
+	return diff.Compare(oldHosts, curHosts, oldLabel, fmt.Sprintf("Current scan (%d hosts)", len(curHosts))), nil
+}
+
+// ExportDiffCSV prompts for a save path and writes a Snapshot Diff report as CSV.
+func (a *App) ExportDiffCSV(rep diff.Report, includeUnchanged bool) (string, error) {
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Snapshot Diff (CSV)",
+		DefaultFilename: fmt.Sprintf("probewire-diff-%s.csv", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "CSV Files (*.csv)", Pattern: "*.csv"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := diff.ToCSV(rep, includeUnchanged)
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportDiffJSON prompts for a save path and writes a Snapshot Diff report as JSON.
+func (a *App) ExportDiffJSON(rep diff.Report) (string, error) {
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Snapshot Diff (JSON)",
+		DefaultFilename: fmt.Sprintf("probewire-diff-%s.json", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "JSON Files (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := diff.ToJSON(rep)
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
 		return "", err
 	}
 	return path, nil

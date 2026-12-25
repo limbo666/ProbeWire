@@ -28,3 +28,6 @@ probewire-data.json
 probewire-fingerprints.json
 probewire-scan-*.json
 probewire-scan-*.csv
+
+# Private offline notes & local roadmap
+LOCAL_TODO_AND_TECH.md

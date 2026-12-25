@@ -56,7 +56,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">0.7.0</span>
+          <span id="versionLabel" class="app-ver">0.8.0</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -521,6 +521,49 @@
           </div>
           <pre id="toolConflictOut" class="tool-output mono">Enter an IPv4 address and click Check IP Conflict.</pre>
         </fieldset>
+
+        <fieldset class="group-box tool-span-2">
+          <legend>Snapshot Diff Compare <button type="button" class="help-q" data-help="diff" aria-label="Help: Snapshot Diff Compare">?</button></legend>
+          <p class="help-text">Compare any two saved ProbeWire JSON scan exports (or compare your <strong>Current Scan</strong> against a saved baseline) to spot added, removed, IP/MAC-changed hosts, and port diffs.</p>
+          <div class="form-cols-2">
+            <div class="form-row">
+              <label for="diffBasePath">Baseline (Old) JSON</label>
+              <div class="diff-pick-row">
+                <input id="diffBasePath" type="text" class="mono" placeholder="Choose older scan JSON…" spellcheck="false" />
+                <button id="diffPickBaseBtn" type="button" class="btn btn-sm">Browse…</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="diffTargetPath">Target (New) JSON</label>
+              <div class="diff-pick-row">
+                <input id="diffTargetPath" type="text" class="mono" placeholder="Choose newer JSON or use Current Scan" spellcheck="false" />
+                <button id="diffPickTargetBtn" type="button" class="btn btn-sm">Browse…</button>
+                <button id="diffUseCurBtn" type="button" class="btn btn-sm" title="Compare against the live scan results currently loaded in Monitor">Current Scan</button>
+              </div>
+            </div>
+          </div>
+          <div class="form-actions" style="flex-wrap:wrap;align-items:center">
+            <button id="diffRunBtn" type="button" class="btn btn-primary">Compare Snapshots</button>
+            <select id="diffFilterSel" style="height:25px">
+              <option value="changes">Changes only</option>
+              <option value="added">Added only</option>
+              <option value="removed">Removed only</option>
+              <option value="changed">Changed only</option>
+              <option value="all">Include unchanged</option>
+            </select>
+            <button id="diffExportCsvBtn" type="button" class="btn btn-sm" disabled>Export CSV</button>
+            <button id="diffExportJsonBtn" type="button" class="btn btn-sm" disabled>Export JSON</button>
+            <span id="diffSummaryText" class="mono tag-muted" style="margin-left:auto;font-size:11.5px">—</span>
+          </div>
+          <div id="diffTableWrap" class="diff-table-wrap">
+            <table class="data-grid">
+              <thead>
+                <tr><th>Status</th><th>IP Address</th><th>MAC Address</th><th>Name</th><th>Vendor</th><th>Details</th></tr>
+              </thead>
+              <tbody id="diffTableBody"></tbody>
+            </table>
+          </div>
+        </fieldset>
       </div>
     </section>
 
@@ -533,14 +576,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v0.7.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v0.8.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">0.7.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">0.8.0</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -573,7 +616,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v0.7.0</span>
+        <span id="statusVer">v0.8.0</span>
       </div>
     </footer>
   </div>
@@ -817,10 +860,17 @@
             </div>
             <label class="check-row" style="margin-top:6px"><input id="setGroupByColor" type="checkbox" /> Group hosts by Color tag by default</label>
             <label class="check-row" style="margin-top:4px"><input id="setAutoStart" type="checkbox" /> Start with Windows silently in System Tray (<code>--tray</code>, current user only)</label>
-            <div class="act-inline-row" style="margin-top:4px">
-              <label class="check-inline"><input id="setScanOnStartup" type="checkbox" /> Scan automatically on startup</label>
-              <label class="check-inline" title="Skip automatic scan on unfamiliar networks (cafes/hotels)"><input id="setScanStartupKnown" type="checkbox" checked /> Known networks only</label>
-            </div>
+            <fieldset class="group-box" style="margin-top:10px">
+              <legend>Automatic Scanning</legend>
+              <label class="check-row">
+                <input id="setScanOnStartup" type="checkbox" />
+                <span>Scan automatically when ProbeWire starts or switches networks</span>
+              </label>
+              <label class="check-row check-sub" id="setScanStartupKnownWrap">
+                <input id="setScanStartupKnown" type="checkbox" checked />
+                <span>Only scan saved or named networks <span class="check-hint">(skips unknown Wi-Fi like cafes or hotels)</span></span>
+              </label>
+            </fieldset>
           </div>
 
           <!-- Scanning -->
@@ -1080,6 +1130,9 @@
               <input id="fpAutoMatchChk" type="checkbox" checked />
               Automatically recall saved remarks, colors &amp; type overrides when a known network is detected
             </label>
+            <div class="tag-muted" style="font-size:11px;margin-bottom:8px">
+              Tip: enable <strong>Scan automatically when ProbeWire starts or switches networks</strong> (<em>Only scan saved or named networks</em>) in <strong>Options → General</strong>.
+            </div>
 
             <fieldset class="group-box">
               <legend>Current Network Fingerprint</legend>

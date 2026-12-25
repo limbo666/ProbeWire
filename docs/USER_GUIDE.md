@@ -12,9 +12,10 @@ Welcome to **ProbeWire** — a fast, zero-driver LAN discovery, continuous monit
 5. [Host Diagnostic Window (GUI Ping / ARP / TCP)](#host-diagnostic-window-gui-ping--arp--tcp)
 6. [Organizing Devices: Colors, Aliases & Manual Types](#organizing-devices-colors-aliases--manual-types)
 7. [Network Profiles & Cross-Run Persistence](#network-profiles--cross-run-persistence)
-8. [Program Options (`Ctrl+,`)](#program-options-ctrl)
-9. [Keyboard Shortcuts & Tips](#keyboard-shortcuts--tips)
-10. [Troubleshooting](#troubleshooting)
+8. [Snapshot Diff Compare (`Tools` & CLI `diff`)](#snapshot-diff-compare-tools--cli-diff)
+9. [Program Options (`Ctrl+,`)](#program-options-ctrl)
+10. [Keyboard Shortcuts & Tips](#keyboard-shortcuts--tips)
+11. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -164,9 +165,34 @@ ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **
 
 ---
 
+## Snapshot Diff Compare (`Tools` & CLI `diff`)
+
+Compare any two saved ProbeWire JSON scan exports — or compare your live **Current Scan** directly against an older baseline JSON — to see what changed on a network over time:
+
+1. Open **Tools → Snapshot Diff Compare**.
+2. Click **Browse…** for **Baseline (Old) JSON**.
+3. For **Target (New) JSON**, either click **Browse…** for another saved file or click **Current Scan** to compare against the hosts currently loaded in **Monitor**.
+4. Click **Compare Snapshots** to view **ADDED**, **REMOVED**, **CHANGED** (IP/MAC shifts, opened/closed TCP ports, name/type changes), and **UNCHANGED** hosts.
+5. Filter using the dropdown (`Changes only`, `Added`, `Removed`, `Changed`, `Include unchanged`) and click **Export CSV** or **Export JSON** to save the report.
+
+> **Duplicate-MAC Safety:** Shared MACs (repeaters, bridges, proxy-ARP) are keyed by IP so comparisons never produce false IP-shift noise.
+
+CLI equivalent:
+
+```powershell
+.\dist\probewire-cli.exe diff old-scan.json new-scan.json
+.\dist\probewire-cli.exe diff old-scan.json new-scan.json --all --format json --out diff.json
+.\dist\probewire-cli.exe diff old-scan.json new-scan.json --format csv --out diff.csv
+```
+
+---
+
 ## Program Options (`Ctrl+,`)
 
-- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color, **When Closing Window (`×`)** (*Ask every time*, *Minimize to System Tray*, or *Exit ProbeWire*) *(tray menu includes quick toggles for **Actions Enabled**, **Corner Popups**, **Alert Sound**, **Snooze Alerts (1 hour)**, and **Exit ProbeWire**; double-click any Corner Popup to focus ProbeWire)*
+- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color, **When Closing Window (`×`)** (*Ask every time*, *Minimize to System Tray*, or *Exit ProbeWire*), **Start with Windows silently in System Tray (`--tray`)**, and **Automatic Scanning**:
+  - **Scan automatically when ProbeWire starts or switches networks** — triggers a fresh scan on launch and whenever **Background Guard** detects a switch to another network fingerprint.
+  - **Only scan saved or named networks** *(indented sub-option, checked by default)* — skips unknown Wi-Fi such as cafes or hotels; disabled when the main toggle is off.
+  *(The tray menu also includes quick toggles for **Actions Enabled**, **Corner Popups**, **Alert Sound**, **Snooze Alerts (1 hour)**, and **Exit ProbeWire**; double-click any Corner Popup to focus ProbeWire.)*
 - **Scanning:** targets, excludes, vendor/type pre-filters, Phase 1 & Phase 2 protocol toggles, port presets, custom port list, timeout, retries, worker count
 - **Monitoring:** sweep interval, offline grace cycles, port/IP/MAC/missing/dup-MAC tracking rules
 - **Network Profiles:** create, switch, update, and delete site profiles

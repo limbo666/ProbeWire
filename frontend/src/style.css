@@ -1023,6 +1023,20 @@ html[data-density="normal"] .data-grid tbody td {
   font-size: 12px;
   cursor: pointer;
 }
+.check-sub {
+  margin-top: 6px;
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+}
+.check-sub.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.check-hint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
 
 .form-actions {
   margin-top: 8px;
@@ -2727,6 +2741,27 @@ html[data-density="normal"] .data-grid tbody td {
   box-shadow: inset 3px 0 0 var(--accent);
   background: var(--hover);
 }
+
+/* Snapshot Diff Compare (Tools view) */
+.diff-pick-row {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.diff-pick-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.diff-table-wrap {
+  margin-top: 8px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+tr.diff-row-added { background: rgba(63, 185, 80, 0.14) !important; }
+tr.diff-row-removed { background: rgba(209, 52, 56, 0.16) !important; }
+tr.diff-row-changed { background: rgba(79, 163, 227, 0.14) !important; }
 
 .toast {
   position: fixed;

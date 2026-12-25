@@ -171,6 +171,94 @@ export namespace diag {
 
 }
 
+export namespace diff {
+	
+	export class Item {
+	    status: string;
+	    key: string;
+	    ip: string;
+	    oldIp?: string;
+	    mac: string;
+	    oldMac?: string;
+	    name: string;
+	    vendor: string;
+	    deviceType: string;
+	    portsAdded?: number[];
+	    portsRemoved?: number[];
+	    details: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Item(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.key = source["key"];
+	        this.ip = source["ip"];
+	        this.oldIp = source["oldIp"];
+	        this.mac = source["mac"];
+	        this.oldMac = source["oldMac"];
+	        this.name = source["name"];
+	        this.vendor = source["vendor"];
+	        this.deviceType = source["deviceType"];
+	        this.portsAdded = source["portsAdded"];
+	        this.portsRemoved = source["portsRemoved"];
+	        this.details = source["details"];
+	    }
+	}
+	export class Report {
+	    baseLabel: string;
+	    targetLabel: string;
+	    // Go type: time
+	    generatedAt: any;
+	    baseCount: number;
+	    targetCount: number;
+	    addedCount: number;
+	    removedCount: number;
+	    changedCount: number;
+	    unchangedCount: number;
+	    items: Item[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Report(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.baseLabel = source["baseLabel"];
+	        this.targetLabel = source["targetLabel"];
+	        this.generatedAt = this.convertValues(source["generatedAt"], null);
+	        this.baseCount = source["baseCount"];
+	        this.targetCount = source["targetCount"];
+	        this.addedCount = source["addedCount"];
+	        this.removedCount = source["removedCount"];
+	        this.changedCount = source["changedCount"];
+	        this.unchangedCount = source["unchangedCount"];
+	        this.items = this.convertValues(source["items"], Item);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace models {
 	
 	export class BackgroundConfig {
