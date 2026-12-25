@@ -15,13 +15,17 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-func main() {
-	startHidden := false
-	for _, arg := range os.Args[1:] {
+func hasTrayFlag(args []string) bool {
+	for _, arg := range args {
 		if strings.EqualFold(arg, "--tray") || strings.EqualFold(arg, "-tray") || strings.EqualFold(arg, "--minimized") {
-			startHidden = true
+			return true
 		}
 	}
+	return false
+}
+
+func main() {
+	startHidden := hasTrayFlag(os.Args[1:])
 
 	app := NewApp()
 
@@ -36,6 +40,16 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 30, G: 30, B: 30, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
+		},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "com.handwaterpump.probewire.singleinstance",
+			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
+				// Ignore duplicate silent autostart launches; focus on any interactive launch.
+				if hasTrayFlag(data.Args) {
+					return
+				}
+				app.ShowAndFocus()
+			},
 		},
 		OnStartup:     app.startup,
 		OnBeforeClose: app.beforeClose,

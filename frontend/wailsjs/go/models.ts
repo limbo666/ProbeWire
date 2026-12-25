@@ -492,6 +492,7 @@ export namespace models {
 	    scanOnStartupKnownOnly: boolean;
 	    columnOrder?: string[];
 	    hiddenColumns?: string[];
+	    hiddenCtxItems?: string[];
 	    mainWindow?: WindowBounds;
 	    diagWindow?: WindowBounds;
 	    monitor: MonitorConfig;
@@ -522,6 +523,7 @@ export namespace models {
 	        this.scanOnStartupKnownOnly = source["scanOnStartupKnownOnly"];
 	        this.columnOrder = source["columnOrder"];
 	        this.hiddenColumns = source["hiddenColumns"];
+	        this.hiddenCtxItems = source["hiddenCtxItems"];
 	        this.mainWindow = this.convertValues(source["mainWindow"], WindowBounds);
 	        this.diagWindow = this.convertValues(source["diagWindow"], WindowBounds);
 	        this.monitor = this.convertValues(source["monitor"], MonitorConfig);
@@ -679,6 +681,8 @@ export namespace models {
 	    group?: string;
 	    color?: string;
 	    typeOverride?: string;
+	    observedName?: string;
+	    nameSource?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Host(source);
@@ -733,6 +737,8 @@ export namespace models {
 	        this.group = source["group"];
 	        this.color = source["color"];
 	        this.typeOverride = source["typeOverride"];
+	        this.observedName = source["observedName"];
+	        this.nameSource = source["nameSource"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -761,6 +767,7 @@ export namespace models {
 	    group: string;
 	    color: string;
 	    typeOverride: string;
+	    observedName?: string;
 	    // Go type: time
 	    updatedAt: any;
 	
@@ -776,6 +783,7 @@ export namespace models {
 	        this.group = source["group"];
 	        this.color = source["color"];
 	        this.typeOverride = source["typeOverride"];
+	        this.observedName = source["observedName"];
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
 	    }
 	
@@ -1209,6 +1217,203 @@ export namespace netfp {
 	        this.scanCount = source["scanCount"];
 	        this.commands = this.convertValues(source["commands"], CustomCommand);
 	        this.devices = this.convertValues(source["devices"], models.HostAnnotation, true);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace snmp {
+	
+	export class Interface {
+	    index: number;
+	    name: string;
+	    speedBps?: number;
+	    operUp: boolean;
+	    mac?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Interface(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.name = source["name"];
+	        this.speedBps = source["speedBps"];
+	        this.operUp = source["operUp"];
+	        this.mac = source["mac"];
+	    }
+	}
+	export class Info {
+	    ip: string;
+	    version: string;
+	    sysName?: string;
+	    sysDescr?: string;
+	    sysObjectId?: string;
+	    sysUpTime?: string;
+	    upTimeTicks?: number;
+	    sysContact?: string;
+	    sysLocation?: string;
+	    pageCount?: number;
+	    interfaces?: Interface[];
+	    // Go type: time
+	    checkedAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ip = source["ip"];
+	        this.version = source["version"];
+	        this.sysName = source["sysName"];
+	        this.sysDescr = source["sysDescr"];
+	        this.sysObjectId = source["sysObjectId"];
+	        this.sysUpTime = source["sysUpTime"];
+	        this.upTimeTicks = source["upTimeTicks"];
+	        this.sysContact = source["sysContact"];
+	        this.sysLocation = source["sysLocation"];
+	        this.pageCount = source["pageCount"];
+	        this.interfaces = this.convertValues(source["interfaces"], Interface);
+	        this.checkedAt = this.convertValues(source["checkedAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace topology {
+	
+	export class Edge {
+	    from: string;
+	    to: string;
+	    kind: string;
+	    label?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Edge(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.kind = source["kind"];
+	        this.label = source["label"];
+	    }
+	}
+	export class Node {
+	    id: string;
+	    ip?: string;
+	    mac?: string;
+	    label: string;
+	    hostname?: string;
+	    vendor?: string;
+	    deviceType: string;
+	    tier: number;
+	    monitorState?: string;
+	    color?: string;
+	    online: boolean;
+	    isGateway?: boolean;
+	    isSelf?: boolean;
+	    duplicateMac?: boolean;
+	    randomizedMac?: boolean;
+	    synthetic?: boolean;
+	    openPorts?: number[];
+	    rttMs?: number;
+	    reliabilityPct?: number;
+	    watchTotal?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Node(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.ip = source["ip"];
+	        this.mac = source["mac"];
+	        this.label = source["label"];
+	        this.hostname = source["hostname"];
+	        this.vendor = source["vendor"];
+	        this.deviceType = source["deviceType"];
+	        this.tier = source["tier"];
+	        this.monitorState = source["monitorState"];
+	        this.color = source["color"];
+	        this.online = source["online"];
+	        this.isGateway = source["isGateway"];
+	        this.isSelf = source["isSelf"];
+	        this.duplicateMac = source["duplicateMac"];
+	        this.randomizedMac = source["randomizedMac"];
+	        this.synthetic = source["synthetic"];
+	        this.openPorts = source["openPorts"];
+	        this.rttMs = source["rttMs"];
+	        this.reliabilityPct = source["reliabilityPct"];
+	        this.watchTotal = source["watchTotal"];
+	    }
+	}
+	export class Graph {
+	    label?: string;
+	    cidr?: string;
+	    gatewayIp?: string;
+	    totalHosts: number;
+	    onlineHosts: number;
+	    infraCount: number;
+	    dupMacCount: number;
+	    nodes: Node[];
+	    edges: Edge[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Graph(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.cidr = source["cidr"];
+	        this.gatewayIp = source["gatewayIp"];
+	        this.totalHosts = source["totalHosts"];
+	        this.onlineHosts = source["onlineHosts"];
+	        this.infraCount = source["infraCount"];
+	        this.dupMacCount = source["dupMacCount"];
+	        this.nodes = this.convertValues(source["nodes"], Node);
+	        this.edges = this.convertValues(source["edges"], Edge);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

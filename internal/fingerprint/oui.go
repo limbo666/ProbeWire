@@ -356,13 +356,19 @@ func ClassifyHost(h *models.Host) (string, int, string) {
 	}
 
 	// IoT / Smart Home
-	if hasPort(1883) || hasPort(8883) || hasPort(8123) || strings.Contains(blob, "home assistant") || strings.Contains(blob, "shelly") || strings.Contains(blob, "tasmota") || strings.Contains(blob, "esphome") || strings.Contains(blob, "espressif") || strings.Contains(blob, "philips hue") || strings.Contains(blob, "tuya") || strings.Contains(blob, "sonoff") || strings.Contains(blob, "aqara") || strings.Contains(blob, "_matter._tcp") || strings.Contains(blob, "_hap._tcp") {
+	if hasPort(1883) || hasPort(8883) || hasPort(8123) || strings.Contains(blob, "home assistant") || strings.Contains(blob, "shelly") || strings.Contains(blob, "tasmota") || strings.Contains(blob, "esphome") || strings.Contains(blob, "espressif") || strings.Contains(blob, "philips hue") || strings.Contains(blob, "tuya") || strings.Contains(blob, "sonoff") || strings.Contains(blob, "aqara") || strings.Contains(blob, "_matter._tcp") || strings.Contains(blob, "_hap._tcp") || strings.Contains(blob, "_homekit._tcp") || strings.Contains(blob, "_mqtt._tcp") || strings.Contains(blob, "_nut._tcp") {
 		add("Smart home / IoT signature")
 		return "iot", 86, strings.Join(reasons, "; ")
 	}
 
+	// Mobile phones / tablets (Apple & Android mDNS signatures)
+	if strings.Contains(blob, "_apple-mobdev2._tcp") || strings.Contains(blob, "_adb-tls-connect._tcp") || (strings.Contains(blob, "_companion-link._tcp") && (strings.Contains(blob, "iphone") || strings.Contains(blob, "ipad"))) {
+		add("Mobile mDNS signature")
+		return "mobile", 88, strings.Join(reasons, "; ")
+	}
+
 	// Media / TV / Audio / Consoles
-	if strings.Contains(blob, "_googlecast._tcp") || strings.Contains(blob, "_airplay._tcp") || strings.Contains(blob, "chromecast") || strings.Contains(blob, "sonos") || strings.Contains(blob, "roku") || strings.Contains(blob, "playstation") || strings.Contains(blob, "xbox") || strings.Contains(blob, "nintendo") || strings.Contains(blob, "apple tv") || strings.Contains(blob, "webos") || strings.Contains(blob, "bravia") || strings.Contains(blob, "samsung tv") || strings.Contains(blob, "shield") || strings.Contains(blob, "kodi") || strings.Contains(blob, "plex") {
+	if strings.Contains(blob, "_googlecast._tcp") || strings.Contains(blob, "_androidtvremote2._tcp") || strings.Contains(blob, "_airplay._tcp") || strings.Contains(blob, "_spotify-connect._tcp") || strings.Contains(blob, "chromecast") || strings.Contains(blob, "sonos") || strings.Contains(blob, "roku") || strings.Contains(blob, "playstation") || strings.Contains(blob, "xbox") || strings.Contains(blob, "nintendo") || strings.Contains(blob, "apple tv") || strings.Contains(blob, "webos") || strings.Contains(blob, "bravia") || strings.Contains(blob, "samsung tv") || strings.Contains(blob, "shield") || strings.Contains(blob, "kodi") || strings.Contains(blob, "plex") {
 		add("Media / streaming signature")
 		return "media", 84, strings.Join(reasons, "; ")
 	}

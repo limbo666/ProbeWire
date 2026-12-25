@@ -157,6 +157,19 @@ func (t *Tracker) AcknowledgeAll() {
 	}
 }
 
+// SetEventAcknowledged marks a single event as read or unread by ID.
+func (t *Tracker) SetEventAcknowledged(id int64, ack bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.events {
+		if t.events[i].ID == id {
+			t.events[i].Acknowledged = ack
+			return true
+		}
+	}
+	return false
+}
+
 // Events returns a newest-first copy of recorded change events.
 func (t *Tracker) Events() []models.ChangeEvent {
 	t.mu.Lock()
@@ -571,6 +584,47 @@ func (t *Tracker) updateReliabilityLocked(h *models.Host) {
 		h.ReliabilityLabel = "fair"
 	default:
 		h.ReliabilityLabel = "unstable"
+	}
+}
+
+// RecordExternalEvent appends an event emitted outside full Watch sweeps (e.g. Background Guard)
+// so it receives a stable ID, counts toward unread badges, supports Mark Read, and exports cleanly.
+func (t *Tracker) RecordExternalEvent(ev models.ChangeEvent) models.ChangeEvent {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.appendEventLocked(ev)
+}
+
+// UpsertHost updates an already-tracked host's live status in memory (preserving Watch reliability
+// and user annotations) when refreshed on demand or live-tested via Host Diagnostic.
+func (t *Tracker) UpsertHost(updated models.Host) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, h := range t.hosts {
+		if h.IP == updated.IP {
+			updated.WatchSeen = h.WatchSeen
+			updated.WatchTotal = h.WatchTotal
+			updated.ReliabilityPct = h.ReliabilityPct
+			updated.ReliabilityLabel = h.ReliabilityLabel
+			if updated.Alias == "" {
+				updated.Alias = h.Alias
+			}
+			if updated.Notes == "" {
+				updated.Notes = h.Notes
+			}
+			if updated.Group == "" {
+				updated.Group = h.Group
+			}
+			if updated.Color == "" {
+				updated.Color = h.Color
+			}
+			if updated.TypeOverride == "" {
+				updated.TypeOverride = h.TypeOverride
+			}
+			t.hosts[k] = updated
+			t.rebuildIPMapLocked()
+			return
+		}
 	}
 }
 

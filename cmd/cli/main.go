@@ -23,6 +23,8 @@ import (
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
+	"github.com/probewire/probewire/internal/snmp"
+	"github.com/probewire/probewire/internal/topology"
 	"github.com/probewire/probewire/internal/version"
 )
 
@@ -185,6 +187,133 @@ func main() {
 			fatal(err)
 		}
 		fmt.Printf("Sent Wake-on-LAN magic packet to %s (%s:%d)\n", mac, *bcast, *port)
+
+	case "snmp":
+		fs := flag.NewFlagSet("snmp", flag.ExitOnError)
+		community := fs.String("community", "public", "Read-only SNMP v1/v2c community string")
+		timeoutMs := fs.Int("timeout", 1200, "Per-request timeout (ms)")
+		showIf := fs.Bool("interfaces", false, "Walk MIB-2 interface table (ifTable)")
+		format := fs.String("format", "table", "Output format: table | json")
+		if len(os.Args) < 3 {
+			fatal(fmt.Errorf("usage: probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--format table|json]"))
+		}
+		ip := os.Args[2]
+		_ = fs.Parse(os.Args[3:])
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		info, ok, err := snmp.Query(ctx, ip, *community, time.Duration(*timeoutMs)*time.Millisecond, *showIf)
+		if err != nil {
+			fatal(err)
+		}
+		if !ok {
+			fmt.Printf("No SNMP v1/v2c response from %s\n", ip)
+			os.Exit(1)
+		}
+		if strings.ToLower(*format) == "json" {
+			data, _ := json.MarshalIndent(info, "", "  ")
+			fmt.Println(string(data))
+		} else {
+			fmt.Printf("IP:          %s (SNMP %s)\n", info.IP, info.Version)
+			if info.SysName != "" {
+				fmt.Printf("sysName:     %s\n", info.SysName)
+			}
+			if info.SysDescr != "" {
+				fmt.Printf("sysDescr:    %s\n", info.SysDescr)
+			}
+			if info.SysUpTime != "" {
+				fmt.Printf("sysUpTime:   %s\n", info.SysUpTime)
+			}
+			if info.SysLocation != "" {
+				fmt.Printf("sysLocation: %s\n", info.SysLocation)
+			}
+			if info.SysContact != "" {
+				fmt.Printf("sysContact:  %s\n", info.SysContact)
+			}
+			if info.PageCount > 0 {
+				fmt.Printf("Page Count:  %d\n", info.PageCount)
+			}
+			if len(info.Interfaces) > 0 {
+				fmt.Printf("\nInterfaces (%d):\n", len(info.Interfaces))
+				w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+				fmt.Fprintln(w, "IDX\tNAME\tSTATE\tSPEED\tMAC")
+				for _, it := range info.Interfaces {
+					st := "down"
+					if it.OperUp {
+						st = "up"
+					}
+					spd := "—"
+					if it.SpeedBps > 0 {
+						spd = fmt.Sprintf("%d Mbps", it.SpeedBps/1_000_000)
+					}
+					fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", it.Index, it.Name, st, spd, it.MAC)
+				}
+				_ = w.Flush()
+			}
+		}
+
+	case "topology":
+		fs := flag.NewFlagSet("topology", flag.ExitOnError)
+		fromFile := fs.String("from", "", "Build topology from a saved ProbeWire JSON scan file instead of scanning live")
+		profile := fs.String("profile", "standard", "Scan profile when running live: quick | standard | deep")
+		targets := fs.String("targets", "", "Optional target CIDR/range when running live")
+		format := fs.String("format", "tree", "Output format: tree | json | dot")
+		outFile := fs.String("out", "", "Optional output file path")
+		_ = fs.Parse(os.Args[2:])
+
+		var hosts []models.Host
+		var gw, cidr, label string
+		if *fromFile != "" {
+			loaded, lbl, err := diff.LoadHosts(*fromFile)
+			if err != nil {
+				fatal(err)
+			}
+			hosts = loaded
+			label = lbl
+			for _, h := range hosts {
+				if h.IsGateway {
+					gw = h.IP
+					break
+				}
+			}
+		} else {
+			cfg := eng.ProfileConfig(*profile)
+			if *targets != "" {
+				cfg.Targets = *targets
+			} else if ads, err := eng.ListAdapters(); err == nil && len(ads) > 0 {
+				cfg.Targets = ads[0].CIDR
+				cfg.AdapterName = ads[0].Name
+				gw = ads[0].Gateway
+				cidr = ads[0].CIDR
+			}
+			if cfg.Targets == "" {
+				fatal(fmt.Errorf("no target subnet detected; pass --targets or --from <scan.json>"))
+			}
+			if cidr == "" {
+				cidr = cfg.Targets
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			summary, err := eng.Scan(ctx, cfg, lan.Callbacks{})
+			if err != nil {
+				fatal(err)
+			}
+			hosts = summary.Hosts
+			label = fmt.Sprintf("Live %s scan", *profile)
+		}
+
+		g := topology.Build(hosts, gw, cidr, label)
+		switch strings.ToLower(*format) {
+		case "json":
+			data, err := g.ToJSON()
+			if err != nil {
+				fatal(err)
+			}
+			outputBytes(*outFile, data)
+		case "dot":
+			outputBytes(*outFile, []byte(g.ToDOT()))
+		default:
+			outputBytes(*outFile, []byte(g.ToASCII()))
+		}
 
 	case "diff":
 		fs := flag.NewFlagSet("diff", flag.ExitOnError)
@@ -863,6 +992,8 @@ Usage:
   probewire-cli action-test [--popup] [--popup-corner ...] [--popup-sec 6] [--popup-theme dark|light]
                             [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--script cmd]
   probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]
+  probewire-cli topology [--from scan.json] [--profile standard] [--targets "192.168.1.0/24"] [--format tree|json|dot] [--out file]
+  probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--format table|json]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]

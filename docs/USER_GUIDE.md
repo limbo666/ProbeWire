@@ -25,7 +25,7 @@ ProbeWire uses a top-down **Global → Context → Content** layout so every con
 
 - **Top Header Bar (always visible):**
   - **Brand** (`PW ProbeWire`)
-  - **Primary Views:** **Monitor** *(shows a live pulsing green dot when Watch Mode runs in the background)* · **Wi-Fi** · **Events** · **Tools**
+  - **Primary Views:** **Monitor** *(shows a live pulsing green dot when Watch Mode runs in the background)* · **Topology** *(interactive logical network map)* · **Wi-Fi** · **Events** · **Tools**
   - **Global Actions (right):** **Diag** (host reliability window), **Options…** (`Ctrl+,`), **Light / Dark**, and **About**
 - **Contextual Toolbars (inside each view):**
   - **Monitor** holds LAN-specific controls (`Network` profile, `Adapter`, `Targets`, `Profile`, **Scan**, **Watch**, **Export ▾**), filters, and the fixed-height Operations Strip.
@@ -94,7 +94,7 @@ Watch Mode runs repeated non-overlapping scans so you can spot devices arriving,
      - **`MISS 1/N`** *(orange)* — missed a sweep, still within grace cycles (prevents Wi-Fi sleep flapping!)
      - **`OFFLINE`** *(red)* — missed `≥ Grace Cycles` consecutive sweeps
 3. Click **Set Baseline** anytime to lock the currently online devices as the new reference state.
-4. Click **Events** to view, filter, mark read, clear, or export change history (`CSV` / `JSON`).
+4. Click **Events** to view, filter, mark read, clear, or export change history (`CSV` / `JSON`). Outstanding (unread) events are highlighted with an amber dot, left stripe, and `UNREAD` tag — use **Unread only** to focus on them, click any dot (or double-click a row) to toggle a single event read/unread, or click **Mark All Read**.
 5. *(Optional)* Press **`Ctrl+,` → Event Actions** to enable **Background Guard** *(lightweight sensors that run **without** full subnet Watch sweeps: **Passive Multicast `mDNS/SSDP`**, **Known-Host Heartbeat**, and **OS Network-Change Hook**)* and/or trigger a **Desktop Corner Popup** (native themed, non-focus-stealing, selectable corner — works even when minimized), **Sound Alert**, **HTTP Webhook** (*Generic JSON*, *Discord*, *Slack*, or *ntfy.sh*), or **silent Custom Script** whenever selected events fire (`BASELINE` startup events are always skipped). Test any action directly with **Test Popup / Sound / Webhook / Script** or from the CLI:
 
 ```powershell
@@ -142,7 +142,8 @@ Use **Host Diagnostic** to reliability-test any specific device — **including 
   - Enter a **custom type** (e.g. `ups`, `voip`, `plc`, `pos`)
   - Click **Auto-detect** to clear the override and restore automatic classification
   - Manually overridden types show a small blue `*` indicator.
-- **Aliases, Groups & Notes:** Select a device → Inspector → **Notes** tab → **Save**. Saved by MAC address inside the active Network Profile soDHCP lease changes keep your label intact.
+- **Sticky Observed Names:** ProbeWire automatically remembers device names discovered via DNS, direct **Gateway DNS `PTR`** (`gw-dns`), expanded **mDNS** (Apple/Android/TV/IoT/UPS), **NetBIOS**, **SSDP/UPnP**, **WS-Discovery** (`ONVIF`), and **LLMNR** — keeping sleeping phones labeled even when silent without overwriting your manual Alias. Check **Name / Source** in the Host Inspector **Overview** tab.
+- **Aliases, Groups & Notes:** Select a device → Inspector → **Notes** tab → **Save**. Saved by MAC address inside the active Network Profile so DHCP lease changes keep your label intact.
 
 ---
 
@@ -159,9 +160,46 @@ ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **
 - **IP Conflict Detection (`Tools` / right-click → `Check IP Conflict…`):** runs multi-sample `SendARP` + ICMP TTL flip checks, queries **Windows Event ID `4199`**, and provides safe remediation (**Renew DHCP Lease**, **Open Gateway Admin**, live **Host Diagnostic**).
 - **Watch Reliability (`Rel.` column):** stays hidden during single scans and early Watch cycles, then appears automatically once hosts reach **Reliability Min Runs** (default `5`, configurable in **Options → Monitoring**).
 - **Opt-In Persistence (`Ctrl+,` → Persistence & Data):**
-  - **OFF by default:** *Save last scan results & baseline across restarts* and *Save change-event history across restarts*. Turn them ON anytime if you want yesterday's snapshot ready on next launch.
+  - **OFF by default:** *Save last scan results & baseline across restarts* and *Save change-event history across restarts*. Turn them ON anytime if you want yesterday's snapshot ready on next launch. When a saved snapshot is restored, ProbeWire highlights it with an amber **`SAVED`** badge, tinted banner, and inset table border so it is never mistaken for a live scan; the status bar always displays the exact **Report Age** (`Report: just now`, `Report: 12m ago`, `Saved: 6h ago`).
   - **ON by default:** *Save device aliases, notes, groups & color tags* and *Remember theme, density & scan options*.
   - Use **Export Backup JSON…** / **Import Backup JSON…** to back up or move your setup to another PC.
+
+---
+
+## Network Topology View (`OPERATE → Topology` & CLI `topology`)
+
+Switch to **Topology** to inspect discovered devices as an interactive pure-SVG hierarchy (**WAN → Gateway → Core Infra → Servers & NAS → Endpoints & IoT**):
+
+- **Color Mode:** switch between **Watch State**, your **Color Tags**, or **Device Type**.
+- **Navigate:** drag empty canvas space to pan, scroll the mouse wheel to zoom, click **Fit** to re-center, or filter with **Online only** / search highlight.
+- **Inspect & Act:** click any node to open the detail drawer (**Web**, **Diag**, **Edit**, **Conflict**, **Monitor**); double-click any host node to open its web admin interface directly.
+- **Export:** save the map as **SVG**, **Graphviz DOT (`.dot`)**, or **JSON**.
+
+> *Note:* Unmanaged Layer-2 switches do not report LLDP/SNMP cabling, so links represent logical tiers. Universal **SNMP v1/v2c** switch/port inventory arrives in `v1.0.0`.
+
+CLI equivalent:
+
+```powershell
+.\dist\probewire-cli.exe topology --from scan.json
+.\dist\probewire-cli.exe topology --from scan.json --format dot --out lan.dot
+.\dist\probewire-cli.exe topology --profile quick --format json --out lan-map.json
+```
+
+---
+
+## SNMP v1/v2c Inventory (`Tools` & CLI `snmp` — Shown Only When Applicable)
+
+Query managed switches, business routers, network printers, NAS, and UPS units using pure-Go, read-only SNMP v2c (with v1 fallback):
+
+- Open **Tools → SNMP v1/v2c Inventory Query (Read-Only)**, enter an IP and read-only community string (default `public`), and click **Query SNMP** — or right-click any router/switch/AP/printer/NAS/server → **Query SNMP Info…**.
+- The **SNMP** tab inside the Host Inspector stays **hidden** on non-SNMP devices so home networks stay completely clean.
+
+CLI equivalent:
+
+```powershell
+.\dist\probewire-cli.exe snmp 192.168.1.1 --community public --interfaces
+.\dist\probewire-cli.exe snmp 192.168.1.50 --format json
+```
 
 ---
 
@@ -209,7 +247,7 @@ CLI equivalent:
 | `Esc` | Close active dialog, picker, help popover, or context menu |
 | Double-click IP cell | Open most probable web interface (`8006`, `8123`, `5001`, `5000`, `8443`, `8080`, `80`, `443`) in default browser |
 | Double-click Name / Title cell | Open themed **Edit Device** dialog (alias, group, color, type, notes) |
-| Right-click row | Quick actions (`Web`, `RDP`, `SMB`, `SSH`, `WoL`, `Diag`, `Set Type`, Color swatches, Copy) |
+| Right-click row | Quick actions (`Web`, `RDP`, `SMB`, `SSH`, `WoL`, **`Refresh Host Status Now`**, `Diag`, `Check IP Conflict`, `Set Type`, Color swatches, Copy) — customize visible items in **Options… → General → Right-Click Menu Items** |
 | Click column header | Sort ascending / descending (numeric IPv4, RTT, Port count, Color, State) |
 | Click `?` beside Set Baseline | Toggle Monitor state legend |
 
@@ -219,5 +257,6 @@ CLI equivalent:
 
 - **Windows Defender / SmartScreen notice:** Unsigned community binaries compiled with Go may trigger a one-time prompt. You can always build directly from source using `.\scripts\build-release.ps1`.
 - **Portable mode:** Create an empty file named `probewire-data.json` containing `{}` beside `probewire.exe` to store all profiles, settings, and annotations in the same folder instead of `%AppData%\probewire\`.
+- **Single-instance GUI:** Running `probewire.exe` while ProbeWire is already open (or minimized to the System Tray) brings the existing window straight to the front instead of launching a duplicate. `probewire-cli.exe` can still run in parallel anytime.
 - **Devices showing `MISS` briefly on Wi-Fi:** Increase **Offline Grace Cycles** (`2` or `3`) and **ICMP Retries** (`1` or `2`) in **Options**.
 - **Unknown vendor on a brand-new device:** Open **Options → OUI Database → Update OUI Database Online**.

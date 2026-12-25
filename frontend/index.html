@@ -21,6 +21,17 @@
           <span id="tabHostCount" class="tab-count">0</span>
         </button>
 
+        <button class="tab" data-tab="topology" title="Topology: interactive logical network map (Gateway → Infra → Servers → Endpoints)">
+          <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+            <rect x="6" y="1.5" width="4" height="3" rx="0.7" />
+            <rect x="1.5" y="11" width="4" height="3.2" rx="0.7" />
+            <rect x="10.5" y="11" width="4" height="3.2" rx="0.7" />
+            <path d="M8 4.5V8M3.5 11V8h9v3" stroke-linecap="round" />
+          </svg>
+          <span>Topology</span>
+          <span id="tabTopoCount" class="tab-count">0</span>
+        </button>
+
         <button class="tab" data-tab="wifi" title="Wi-Fi Analyzer: nearby APs, RSSI dBm, 2.4/5/6 GHz channels, congestion chart, best-channel advisor &amp; roaming log">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
             <path d="M2 6.2a9 9 0 0 1 12 0M4.5 8.8a5.5 5.5 0 0 1 7 0M7 11.4a2.2 2.2 0 0 1 2 0" />
@@ -56,7 +67,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">0.8.0</span>
+          <span id="versionLabel" class="app-ver">1.0.0</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -242,7 +253,7 @@
       </div>
 
       <div class="split-workspace">
-        <div class="grid-pane">
+        <div id="monitorGridPane" class="grid-pane">
           <table class="data-grid">
             <thead>
               <tr id="hostTableHeadRow">
@@ -280,6 +291,7 @@
             <button class="insp-tab active" data-insp="overview">Overview</button>
             <button class="insp-tab" data-insp="services">Services</button>
             <button class="insp-tab" data-insp="ports">Ports</button>
+            <button id="inspTabSnmp" class="insp-tab hidden" data-insp="snmp" title="Shown only when the device responds to SNMP v1/v2c">SNMP</button>
             <button class="insp-tab" data-insp="notes">Notes</button>
           </div>
 
@@ -287,6 +299,7 @@
             <div id="insp-overview" class="insp-pane active"></div>
             <div id="insp-services" class="insp-pane"></div>
             <div id="insp-ports" class="insp-pane"></div>
+            <div id="insp-snmp" class="insp-pane"></div>
             <div id="insp-notes" class="insp-pane"></div>
           </div>
 
@@ -297,6 +310,78 @@
             <button id="actSSH" class="btn" title="Open an interactive SSH console window">SSH</button>
             <button id="actWoL" class="btn" title="Send Wake-on-LAN magic packet">Wake</button>
             <button id="actPing" class="btn" title="Open Host Diagnostic window for reliability test">Diagnose</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- LEVEL 1A+: INTERACTIVE NETWORK TOPOLOGY VIEW (PURE SVG) -->
+    <section id="view-topology" class="view">
+      <div class="filter-bar topo-toolbar">
+        <label class="inline-field" title="Choose how nodes are color-coded">
+          <span>Color</span>
+          <select id="topoColorMode">
+            <option value="state" selected>Watch State</option>
+            <option value="tag">Color Tag</option>
+            <option value="type">Device Type</option>
+          </select>
+        </label>
+        <label class="check-inline" title="Hide offline/missing hosts from the map">
+          <input id="topoOnlineOnly" type="checkbox" /> Online only
+        </label>
+        <input id="topoSearchInput" class="search-input" type="text" placeholder="Highlight IP, name, vendor, type…" />
+        <div class="topo-zoom-group" role="group" aria-label="Zoom controls">
+          <button id="topoZoomOutBtn" type="button" class="btn btn-sm" title="Zoom out">−</button>
+          <span id="topoZoomLabel" class="topo-zoom-label mono">100%</span>
+          <button id="topoZoomInBtn" type="button" class="btn btn-sm" title="Zoom in">+</button>
+          <button id="topoFitBtn" type="button" class="btn btn-sm" title="Fit entire topology in view">Fit</button>
+        </div>
+        <button id="topoRefreshBtn" type="button" class="btn btn-sm" title="Rebuild topology map from currently loaded hosts (use Scan in Monitor to probe the network)">Refresh</button>
+        <div class="menu-wrap">
+          <button id="topoExportBtn" type="button" class="btn btn-sm" title="Export network topology as JSON, Graphviz DOT, or SVG">Export ▾</button>
+          <div id="topoExportDropdown" class="dropdown hidden">
+            <button id="topoExpSvgBtn" type="button" class="dd-item">Export SVG Diagram…</button>
+            <button id="topoExpDotBtn" type="button" class="dd-item">Export Graphviz DOT…</button>
+            <button id="topoExpJsonBtn" type="button" class="dd-item">Export Graph JSON…</button>
+          </div>
+        </div>
+        <button type="button" class="help-q" data-help="topology" aria-label="Help: Network Topology">?</button>
+        <span id="topoSavedPill" class="mon-tag saved hidden" title="Showing a restored saved snapshot — NOT a live scan">SAVED</span>
+        <div id="topoSummaryInline" class="summary-inline mono">No hosts loaded</div>
+      </div>
+
+      <div class="split-workspace topo-workspace">
+        <div id="topoCanvasWrap" class="topo-canvas-wrap">
+          <svg id="topoSvg" class="topo-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive network topology map"></svg>
+          <div id="topoEmptyState" class="empty-state">
+            No hosts loaded yet. Run <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button> or start <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button> to build your network topology map.
+          </div>
+          <div class="topo-legend mono">
+            <span><i class="lg-dot lg-online"></i>Online</span>
+            <span><i class="lg-dot lg-new"></i>New</span>
+            <span><i class="lg-dot lg-changed"></i>Changed</span>
+            <span><i class="lg-dot lg-missing"></i>Miss</span>
+            <span><i class="lg-dot lg-offline"></i>Offline</span>
+            <span class="lg-sep">·</span>
+            <span>Drag to pan · Wheel to zoom · Click node to inspect · Double-click for Web UI</span>
+          </div>
+        </div>
+
+        <aside id="topoDetailPane" class="inspector topo-detail hidden">
+          <div class="inspector-head">
+            <div class="insp-head-text">
+              <div id="topoDetTitle" class="insp-ip">—</div>
+              <div id="topoDetSub" class="insp-sub mono">—</div>
+            </div>
+            <button id="topoDetCloseBtn" class="btn btn-icon" title="Close">×</button>
+          </div>
+          <div id="topoDetBody" class="insp-content" style="padding:10px"></div>
+          <div class="insp-actions">
+            <button id="topoActWeb" class="btn btn-primary" title="Open web admin interface">Web</button>
+            <button id="topoActDiag" class="btn" title="Open Host Diagnostic window">Diag</button>
+            <button id="topoActEdit" class="btn" title="Edit device alias, color, type &amp; notes">Edit</button>
+            <button id="topoActConflict" class="btn" title="Check IP conflict">Conflict</button>
+            <button id="topoActMonitor" class="btn" title="Jump to this host in Monitor">Monitor</button>
           </div>
         </aside>
       </div>
@@ -430,7 +515,10 @@
             <option value="BASELINE">Baseline</option>
           </select>
         </label>
-        <button id="evAckBtn" class="btn btn-sm">Mark Read</button>
+        <label class="check-inline" title="Show only outstanding (not yet read) events">
+          <input id="evUnreadOnly" type="checkbox" /> Unread only
+        </label>
+        <button id="evAckBtn" class="btn btn-sm" title="Mark all recorded events as read">Mark All Read</button>
         <button id="evExportCsvBtn" class="btn btn-sm">Export CSV</button>
         <button id="evExportJsonBtn" class="btn btn-sm">Export JSON</button>
         <button id="evClearBtn" class="btn btn-sm">Clear</button>
@@ -441,6 +529,7 @@
         <table class="data-grid">
           <thead>
             <tr>
+              <th class="col-ev-state" title="Outstanding (unread) indicator — click a dot to mark read or unread">●</th>
               <th>Time</th>
               <th class="col-num">Cycle</th>
               <th>Severity</th>
@@ -454,7 +543,7 @@
           <tbody id="eventsTableBody"></tbody>
         </table>
         <div id="evEmptyState" class="empty-state">
-          No change events recorded yet. Start <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button> (or run <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button>) to detect new, lost, or changed devices.
+          No change events recorded yet. Events fire automatically from <button type="button" class="inline-action-link" data-ui-action="open-actions">Background Guard</button> (passive mDNS/SSDP, known-host heartbeat &amp; OS network changes — no full scan needed), continuous <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button>, or after a <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button>.
         </div>
       </div>
     </section>
@@ -564,6 +653,28 @@
             </table>
           </div>
         </fieldset>
+
+        <fieldset class="group-box tool-span-2">
+          <legend>SNMP v1/v2c Inventory Query (Read-Only)</legend>
+          <p class="help-text">Universal read-only query for managed switches, business routers, network printers, NAS, and UPS units (MIB-2 system, interfaces &amp; printer page count). Silently stays hidden in the Host Inspector for non-SNMP devices.</p>
+          <div class="form-cols-3">
+            <div class="form-row">
+              <label for="toolSnmpIP">Target IPv4</label>
+              <input id="toolSnmpIP" type="text" class="mono" placeholder="192.168.1.1" spellcheck="false" />
+            </div>
+            <div class="form-row">
+              <label for="toolSnmpComm">Read-Only Community</label>
+              <input id="toolSnmpComm" type="text" class="mono" value="public" placeholder="public" spellcheck="false" />
+            </div>
+            <div class="form-row" style="justify-content:flex-end">
+              <label class="check-row"><input id="toolSnmpIfChk" type="checkbox" checked /> Include interfaces (<code>ifTable</code>)</label>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button id="toolSnmpBtn" type="button" class="btn btn-primary">Query SNMP</button>
+          </div>
+          <pre id="toolSnmpOut" class="tool-output mono">Enter a switch, router, printer, NAS, or UPS IP and click Query SNMP.</pre>
+        </fieldset>
       </div>
     </section>
 
@@ -576,14 +687,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v0.8.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v1.0.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">0.8.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">1.0.0</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -610,13 +721,15 @@
         </div>
       </div>
       <div class="status-right mono">
+        <span id="statusReportAge" class="status-age hidden" title="Report age">Report: —</span>
+        <span id="statusReportSep" class="hidden">|</span>
         <span id="statusProfile">Profile: Default</span>
         <span>|</span>
         <button id="statusFpBtn" class="link-mini mono" title="Detected network fingerprint — click to name, keep, or manage saved networks">Net: —</button>
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v0.8.0</span>
+        <span id="statusVer">v1.0.0</span>
       </div>
     </footer>
   </div>
@@ -788,8 +901,10 @@
     <button data-ctx="ssh">Open SSH Console</button>
     <div class="ctx-sep"></div>
     <button data-ctx="wol">Send Wake-on-LAN</button>
+    <button data-ctx="refresh-host">Refresh Host Status Now</button>
     <button data-ctx="diag">Host Diagnostic (Ping / ARP / TCP)…</button>
     <button data-ctx="conflict">Check IP Conflict…</button>
+    <button data-ctx="snmp" title="Read-only SNMP v1/v2c query (shown only for routers, switches, APs, printers, NAS &amp; servers)">Query SNMP Info…</button>
     <div class="ctx-sep"></div>
     <button data-ctx="set-type">Set Device Type…</button>
     <button data-ctx="edit-notes">Edit Name / Notes…</button>
@@ -870,6 +985,34 @@
                 <input id="setScanStartupKnown" type="checkbox" checked />
                 <span>Only scan saved or named networks <span class="check-hint">(skips unknown Wi-Fi like cafes or hotels)</span></span>
               </label>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:10px">
+              <legend>Right-Click Menu Items</legend>
+              <p class="help-text" style="margin-bottom:6px">Choose which actions appear when you right-click a host in Monitor. Uncheck items you don't use to declutter the menu.</p>
+              <div class="ctx-prefs-grid">
+                <label class="check-row"><input type="checkbox" data-ctx-pref="web" checked /> Open Web (HTTP/HTTPS)</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="rdp" checked /> Open RDP (mstsc)</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="smb" checked /> Open SMB Share</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="ssh" checked /> Open SSH Console</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="wol" checked /> Send Wake-on-LAN</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="refresh-host" checked /> Refresh Host Status Now</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="diag" checked /> Host Diagnostic (Ping / ARP / TCP)</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="conflict" checked /> Check IP Conflict</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="snmp" checked /> Query SNMP (when applicable)</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="set-type" checked /> Set Device Type</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="edit-notes" checked /> Edit Name / Notes</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-mute" checked /> Mute Actions for Host</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="host-rule" checked /> Action Rule for Host</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="colors" checked /> Color Swatches</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="copy-ip" checked /> Copy IP</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="copy-mac" checked /> Copy MAC</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="copy-json" checked /> Copy Host JSON</label>
+              </div>
+              <div class="ctx-prefs-actions">
+                <button id="ctxPrefAllBtn" type="button" class="btn btn-sm">Show All</button>
+                <button id="ctxPrefMinimalBtn" type="button" class="btn btn-sm" title="Keep only Refresh, Diagnostic, Edit Notes, and Copy IP">Minimal Preset</button>
+              </div>
             </fieldset>
           </div>
 

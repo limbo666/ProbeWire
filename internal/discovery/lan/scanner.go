@@ -153,10 +153,11 @@ func Scan(ctx context.Context, cfg models.ScanConfig, cb Callbacks) (models.Scan
 		})
 	}
 
-	// Launch multicast discovery (mDNS & SSDP) in parallel with Phase 1 so it adds zero wait time!
+	// Launch multicast discovery (mDNS, SSDP & WS-Discovery) in parallel with Phase 1 so it adds zero wait time!
 	var (
 		mdnsResults map[string]probe.MDNSResult
 		ssdpResults map[string]probe.SSDPResult
+		wsdResults  map[string]probe.WSDResult
 		mcastWG     sync.WaitGroup
 	)
 	if cfg.UseMDNS {
@@ -171,6 +172,13 @@ func Scan(ctx context.Context, cfg models.ScanConfig, cb Callbacks) (models.Scan
 		go func() {
 			defer mcastWG.Done()
 			ssdpResults = probe.DiscoverSSDP(ctx, 2200*time.Millisecond)
+		}()
+	}
+	if cfg.UseMDNS || cfg.UseSSDP {
+		mcastWG.Add(1)
+		go func() {
+			defer mcastWG.Done()
+			wsdResults = probe.DiscoverWSD(ctx, 1800*time.Millisecond)
 		}()
 	}
 
@@ -411,10 +419,13 @@ func Scan(ctx context.Context, cfg models.ScanConfig, cb Callbacks) (models.Scan
 
 				modes := append([]string(nil), entry.modes...)
 
-				// DNS PTR
-				hostname := ""
+				// DNS PTR (OS resolver first, then direct Gateway UDP/53 fallback for DHCP names!)
+				hostname, nameSource := "", ""
 				if cfg.ResolveDNS {
-					hostname = resolvePTR(ctx, entry.ip)
+					hostname, nameSource = probe.ResolvePTRWithFallback(ctx, entry.ip, gatewayIP, minDur(timeout, 650*time.Millisecond))
+					if nameSource == "gw-dns" {
+						modes = appendUnique(modes, "gw-dns")
+					}
 				}
 
 				// NetBIOS (UDP 137)
@@ -447,15 +458,32 @@ func Scan(ctx context.Context, cfg models.ScanConfig, cb Callbacks) (models.Scan
 					modes = appendUnique(modes, "ssdp")
 				}
 
+				// WS-Discovery / ONVIF results
+				wsdName := ""
+				if res, ok := wsdResults[entry.ip]; ok {
+					wsdName = res.Name
+					modes = appendUnique(modes, "wsd")
+				}
+
 				// Best display hostname fallback chain
 				if hostname == "" {
 					switch {
 					case mdnsHost != "":
-						hostname = mdnsHost
+						hostname, nameSource = mdnsHost, "mdns"
 					case nbName != "":
-						hostname = nbName
+						hostname, nameSource = nbName, "netbios"
 					case upnpName != "":
-						hostname = upnpName
+						hostname, nameSource = upnpName, "ssdp"
+					case wsdName != "":
+						hostname, nameSource = wsdName, "wsd"
+					}
+				}
+
+				// LLMNR (UDP 5355) unicast fallback only for hosts still lacking a name
+				if hostname == "" && !entry.isSelf && cfg.ResolveDNS && ctx.Err() == nil {
+					if ln := probe.QueryLLMNR(ctx, entry.ip, minDur(timeout, 350*time.Millisecond)); ln != "" {
+						hostname, nameSource = ln, "llmnr"
+						modes = appendUnique(modes, "llmnr")
 					}
 				}
 
@@ -538,6 +566,7 @@ func Scan(ctx context.Context, cfg models.ScanConfig, cb Callbacks) (models.Scan
 					IP:             entry.ip,
 					MAC:            mac,
 					Hostname:       hostname,
+					NameSource:     nameSource,
 					NetBIOSName:    nbName,
 					Workgroup:      nbGroup,
 					MDNSHostname:   mdnsHost,

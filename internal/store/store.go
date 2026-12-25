@@ -317,12 +317,50 @@ func (s *Store) SaveAnnotation(ann models.HostAnnotation) error {
 		return nil
 	}
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" {
+	if prev, ok := s.state.ProfileAnnotations[pid][ann.Key]; ok && ann.ObservedName == "" {
+		ann.ObservedName = prev.ObservedName
+	}
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" {
 		delete(s.state.ProfileAnnotations[pid], ann.Key)
 	} else {
 		s.state.ProfileAnnotations[pid][ann.Key] = ann
 	}
 	return s.saveLocked()
+}
+
+// RememberObservedNames persists newly discovered non-empty device hostnames per MAC/IP
+// (separate from user Aliases) so sleeping phones & IoT devices stay labeled when silent.
+func (s *Store) RememberObservedNames(hosts []models.Host) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileAnnotations[pid] == nil {
+		s.state.ProfileAnnotations[pid] = make(map[string]models.HostAnnotation)
+	}
+	changed := 0
+	for _, h := range hosts {
+		name := strings.TrimSpace(h.Hostname)
+		if name == "" || name == h.IP || h.NameSource == "remembered" || h.NameSource == "" {
+			continue
+		}
+		key := HostKey(h.MAC, h.IP)
+		if key == "" {
+			continue
+		}
+		ann := s.state.ProfileAnnotations[pid][key]
+		if ann.ObservedName == name {
+			continue
+		}
+		ann.Key = key
+		ann.ObservedName = name
+		ann.UpdatedAt = time.Now()
+		s.state.ProfileAnnotations[pid][key] = ann
+		changed++
+	}
+	if changed > 0 {
+		_ = s.saveLocked()
+	}
+	return changed
 }
 
 func (s *Store) ApplyAnnotation(h *models.Host) {
@@ -340,6 +378,11 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 			h.Group = ann.Group
 			h.Color = ann.Color
 			h.TypeOverride = ann.TypeOverride
+			h.ObservedName = ann.ObservedName
+			if strings.TrimSpace(h.Hostname) == "" && strings.TrimSpace(ann.ObservedName) != "" {
+				h.Hostname = ann.ObservedName
+				h.NameSource = "remembered"
+			}
 			return
 		}
 	}

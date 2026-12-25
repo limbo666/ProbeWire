@@ -88,6 +88,69 @@ func TestHysteresisAndDiffEvents(t *testing.T) {
 	}
 }
 
+func TestAcknowledgeSingleAndAll(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	tr := NewTracker(cfg)
+	now := time.Now()
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts:      []models.Host{{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01"}},
+	})
+	if got := tr.Status(true, false, 30).UnreadEvents; got != 0 {
+		t.Fatalf("BASELINE should not count as unread, got %d", got)
+	}
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(30 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01"},
+			{IP: "192.168.1.2", MAC: "AA:AA:AA:00:00:02"},
+			{IP: "192.168.1.3", MAC: "AA:AA:AA:00:00:03"},
+		},
+	})
+	if got := tr.Status(true, false, 30).UnreadEvents; got != 2 {
+		t.Fatalf("expected 2 unread events, got %d", got)
+	}
+	evs := tr.Events()
+	if !tr.SetEventAcknowledged(evs[0].ID, true) {
+		t.Fatalf("expected SetEventAcknowledged(true) to find event %d", evs[0].ID)
+	}
+	if got := tr.Status(true, false, 30).UnreadEvents; got != 1 {
+		t.Fatalf("expected 1 unread after single ack, got %d", got)
+	}
+	if !tr.SetEventAcknowledged(evs[0].ID, false) {
+		t.Fatalf("expected SetEventAcknowledged(false) to find event %d", evs[0].ID)
+	}
+	if got := tr.Status(true, false, 30).UnreadEvents; got != 2 {
+		t.Fatalf("expected 2 unread after un-ack, got %d", got)
+	}
+	tr.AcknowledgeAll()
+	if got := tr.Status(true, false, 30).UnreadEvents; got != 0 {
+		t.Fatalf("expected 0 unread after AcknowledgeAll, got %d", got)
+	}
+	ext := tr.RecordExternalEvent(models.ChangeEvent{Type: "NET_CHANGED", Severity: "info", Details: "Gateway changed"})
+	if ext.ID == 0 {
+		t.Fatalf("expected external event to get a non-zero ID")
+	}
+	if got := tr.Status(true, false, 30).UnreadEvents; got != 1 {
+		t.Fatalf("expected external event to increment unread count to 1, got %d", got)
+	}
+}
+
+func TestUpsertHostPreservesReliabilityAndAnnotations(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	tr := NewTracker(cfg)
+	now := time.Now()
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts:      []models.Host{{IP: "192.168.1.10", MAC: "AA:AA:AA:00:00:10", Alias: "My NAS", Color: "purple", Online: true}},
+	})
+	tr.UpsertHost(models.Host{IP: "192.168.1.10", MAC: "AA:AA:AA:00:00:10", Online: false, MonitorState: "offline", LastChange: "Diag: unreachable"})
+	st := tr.Status(true, false, 30)
+	if st.OfflineCount != 1 {
+		t.Fatalf("expected 1 offline host after UpsertHost, got %+v", st)
+	}
+}
+
 func TestDuplicateMACNoFalseIPChanged(t *testing.T) {
 	cfg := models.DefaultMonitorConfig()
 	tr := NewTracker(cfg)

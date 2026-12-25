@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.8.0-0e639c" alt="Version 0.8.0" />
+  <img src="https://img.shields.io/badge/version-1.0.0-0e639c" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -27,21 +27,35 @@
 
 ![ProbeWire Monitor — Continuous Watch Mode](assets/screenshots/watch-monitor.png)
 
-> *ProbeWire v0.8.0 in continuous Watch Mode — showing live `ONLINE`, `CHANGED`, `NEW`, `MISS 1`, and `OFFLINE` highlights, Color tags, `GW`/`SELF`/`DUP`/`PRIV` badges, `Rel.` reliability percentages, `Columns ▾`, and the `TARGET` / `SCAN` / `SITE` toolbar.*
+> *ProbeWire v1.0.0 in continuous Watch Mode — showing live `ONLINE`, `CHANGED`, `NEW`, `MISS 1`, and `OFFLINE` highlights, Color tags, `GW`/`SELF`/`DUP`/`PRIV` badges, `Rel.` reliability percentages, `Columns ▾`, live `Report: just now` status-bar age, and the `TARGET` / `SCAN` / `SITE` toolbar.*
 
 ### Screenshots
 
-| Wi-Fi Analyzer (`wlanapi.dll`) | Tools — Snapshot Diff Compare & IP Conflict |
+| Interactive Network Topology View (Pure SVG) | Wi-Fi Analyzer (`wlanapi.dll`) |
 | :---: | :---: |
-| ![ProbeWire Wi-Fi Analyzer](assets/screenshots/wifi-analyzer.png) | ![ProbeWire Snapshot Diff Compare](assets/screenshots/tools-diff.png) |
+| ![ProbeWire Network Topology](assets/screenshots/topology.png) | ![ProbeWire Wi-Fi Analyzer](assets/screenshots/wifi-analyzer.png) |
 
-| Program Options (`Ctrl+,`) — General & Automatic Scanning |
-| :---: |
-| ![ProbeWire Options — General & Automatic Scanning](assets/screenshots/options-general.png) |
+| Tools — Snapshot Diff Compare & IP Conflict | Program Options (`Ctrl+,`) — General & Right-Click Menu |
+| :---: | :---: |
+| ![ProbeWire Snapshot Diff Compare](assets/screenshots/tools-diff.png) | ![ProbeWire Options — General & Right-Click Menu](assets/screenshots/options-general.png) |
 
 ---
 
-## Key Features (v0.8.0)
+## Key Features (v1.0.0)
+
+- **Universal Read-Only SNMP v1/v2c Inventory** (`internal/snmp`, **Tools → SNMP Query**, CLI `snmp`) — *shown only when applicable*:
+  - Pure-Go ASN.1 BER reader for managed switches, business routers, network printers, NAS, and UPS units (`sysName`, `sysDescr`, `sysUpTime`, `sysLocation`, `sysContact`, Printer-MIB `Page Count`, and `ifTable` interfaces).
+  - Keeps home/non-SNMP views completely clean: the Inspector **`SNMP`** tab stays hidden unless a device actually responds, and the right-click action appears only for infra/printer/NAS/server devices (and is toggleable in **Options… → General**).
+
+- **Zero-Driver Device Name Discovery Pack** (`internal/discovery/probe`):
+  - **Direct Gateway DNS `PTR` Fallback** (`gw-dns`): queries your router on UDP/53 directly when the PC uses public DNS (`1.1.1.1`/`8.8.8.8`/DoH).
+  - **Expanded mDNS Queries**: `_apple-mobdev2._tcp`, `_companion-link._tcp`, `_device-info._tcp`, `_androidtvremote2._tcp`, `_adb-tls-connect._tcp`, `_homekit._tcp`, `_mqtt._tcp`, `_nut._tcp`, `_sftp-ssh._tcp`.
+  - **WS-Discovery (`UDP 3702`)** for ONVIF cameras/NVRs/printers & **LLMNR (`UDP 5355`)** fallback for Windows/Linux hosts.
+  - **Sticky Observed-Name Memory**: remembers discovered device names per MAC/IP (separate from manual Aliases) so sleeping phones & IoT devices stay labeled even when silent.
+
+- **Interactive Network Topology View** (**OPERATE → Topology**, CLI `topology`):
+  - Pure-SVG logical hierarchy (**WAN → Gateway → Core Infra → Servers & NAS → Endpoints & IoT**) with pan, mouse-wheel zoom, **Fit**, color modes (*Watch State*, *Color Tag*, *Device Type*), **Online only**, search highlight, duplicate-MAC dotted links, and **`SAVED`** snapshot frame awareness.
+  - Click any node to open the detail drawer with one-click **Web**, **Diag**, **Edit**, **Conflict**, and **Monitor** actions; double-click to launch its web UI; export as **SVG**, **Graphviz DOT**, or **JSON**.
 
 - **Snapshot Diff Compare** (**Tools → Snapshot Diff Compare**, CLI `diff`):
   - Compare any two saved JSON exports (or live **Current Scan** vs. a baseline file) to inspect **Added**, **Removed**, **IP/MAC Changed**, and **Port Diffs**, with duplicate-MAC safety and CSV/JSON export.
@@ -102,9 +116,9 @@
 ## Quick Start
 
 ### Option 1: Download Prebuilt Windows Portable ZIP
-Grab **`probewire-v0.8.0-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
+Grab **`probewire-v1.0.0-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
 
-> *Verify checksum:* `Get-FileHash .\probewire-v0.8.0-windows-amd64.zip -Algorithm SHA256`  
+> *Verify checksum:* `Get-FileHash .\probewire-v1.0.0-windows-amd64.zip -Algorithm SHA256`  
 > *Note:* Unsigned open-source builds may show a one-time Windows SmartScreen prompt on first launch (click **More info → Run anyway**), or build directly from source below.
 
 ### Option 2: Build from Source (Windows)
@@ -169,6 +183,15 @@ For the full walkthrough, see [**docs/USER_GUIDE.md**](docs/USER_GUIDE.md).
 .\probewire-cli.exe adapters
 .\probewire-cli.exe fingerprint
 
+# Query read-only SNMP v1/v2c inventory (switches, routers, printers, NAS, UPS)
+.\dist\probewire-cli.exe snmp 192.168.1.1 --community public --interfaces
+.\dist\probewire-cli.exe snmp 192.168.1.50 --format json
+
+# Build logical network topology (ASCII tree, Graphviz DOT, or JSON)
+.\dist\probewire-cli.exe topology --from scan.json
+.\dist\probewire-cli.exe topology --profile quick --format dot --out lan.dot
+.\dist\probewire-cli.exe topology --from scan.json --format json --out lan-map.json
+
 # Compare two saved JSON scan exports
 .\dist\probewire-cli.exe diff old-scan.json new-scan.json
 .\dist\probewire-cli.exe diff old-scan.json new-scan.json --format csv --out diff.csv
@@ -222,6 +245,8 @@ ProbeWire/
 │   ├── bgwatch/         # Background Guard (passive mDNS/SSDP, heartbeat, net-change hook)
 │   ├── actions/         # Automated Event Actions (Corner Popup, Sound, Webhook, Script, Rules)
 │   ├── diff/            # Snapshot Diff Compare (JSON/CSV export, duplicate-MAC safe)
+│   ├── topology/        # Logical Network Topology graph builder (ASCII/DOT/JSON)
+│   ├── snmp/            # Pure-Go read-only SNMP v1/v2c MIB-2 / Printer-MIB / ifTable reader
 │   ├── diag/            # Host reliability diagnostic runner (+ live conflict detection)
 │   ├── conflict/        # Active multi-sample IP conflict probe & Event ID 4199 reader
 │   ├── netfp/           # Portable network fingerprinting & saved remarks store
@@ -250,9 +275,13 @@ ProbeWire/
 - **v0.5.0** — Native Windows **WLAN Analyzer** (`wlanapi.dll`: 2.4 / 5 / 6 GHz channels, RSSI sparkline, congestion & overlap chart, best-channel advisor, roaming log, CSV export, CLI `wifi` subcommands)
 - **v0.6.0** — **Automated Event Actions** (Popup / Sound / Webhook / silent Script on Watch events, Ignore Rules, Per-Host Rules for known hosts, `action-test`), Quick Edit Device dialog, reliable double-click IP/Name actions
 - **v0.7.0** — **Native Windows System Tray** (zero-dep `Shell_NotifyIconW`, live tooltip, quick mute/snooze/toggle context menu, opt-in minimize-to-tray, double-click corner popup to focus)
-- **v0.8.0** — **Snapshot Diff Compare** (`internal/diff`, **Tools** card, CLI `diff`, CSV/JSON export)
-- **Next (v0.9.0)** — **Interactive Network Topology View** (Gateway → AP/Switch → Hosts map)
-- **Planned (v1.0.0)** — Universal **SNMP v1/v2c** inventory (switches, routers, printers, NAS, UPS) + optional vendor AP/router APIs
+- **v0.8.0** — **Snapshot Diff Compare** (`internal/diff`, **Tools** card, CLI `diff`, CSV/JSON export) & **Automatic Scanning** on startup / known network switch
+- **v0.8.1** — **Single-Instance Lock & Focus Existing Window** (GUI restores & focuses from background/minimized/tray; duplicate `--tray` stays silent)
+- **v0.8.2** — **Events Unread Indicators** (amber dot, stripe, `UNREAD` badge, `Unread only` filter, per-event toggle) & **Saved Snapshot Mode / Live Report Age** (clear amber `SAVED` frame & banner + status-bar report age for all reports)
+- **v0.8.3** — **Background Guard Event Tracking Fix** (records passive/heartbeat/net-change events into `monitor.Tracker` for IDs, unread badges, tray dots & export; updated Events empty state)
+- **v0.9.0** — **Interactive Network Topology View** (`internal/topology`, pure-SVG pan/zoom map, color modes, detail drawer, SVG/DOT/JSON export, CLI `topology`) & on-demand **Refresh Host Status Now**
+- **v0.9.1** — **Zero-Driver Device Name Discovery Pack** (Direct Gateway DNS `PTR`, expanded mDNS for phones/TVs/UPS, WS-Discovery ONVIF, LLMNR fallback, sticky observed-name memory)
+- **v1.0.0** — **Universal Read-Only SNMP v1/v2c Inventory** (`internal/snmp`, *show only if applicable* Inspector tab & context action, **Tools → SNMP Query**, CLI `snmp`) + customizable Right-Click Menu Items
 
 ---
 

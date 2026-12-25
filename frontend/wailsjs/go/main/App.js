@@ -6,6 +6,10 @@ export function AcknowledgeEvents() {
   return window['go']['main']['App']['AcknowledgeEvents']();
 }
 
+export function BuildTopology() {
+  return window['go']['main']['App']['BuildTopology']();
+}
+
 export function CalcSubnet(arg1) {
   return window['go']['main']['App']['CalcSubnet'](arg1);
 }
@@ -90,6 +94,18 @@ export function ExportJSON() {
   return window['go']['main']['App']['ExportJSON']();
 }
 
+export function ExportTopologyDOT() {
+  return window['go']['main']['App']['ExportTopologyDOT']();
+}
+
+export function ExportTopologyJSON() {
+  return window['go']['main']['App']['ExportTopologyJSON']();
+}
+
+export function ExportTopologySVG(arg1) {
+  return window['go']['main']['App']['ExportTopologySVG'](arg1);
+}
+
 export function ExportWiFiCSV() {
   return window['go']['main']['App']['ExportWiFiCSV']();
 }
@@ -104,6 +120,10 @@ export function GetAppInfo() {
 
 export function GetAutoStart() {
   return window['go']['main']['App']['GetAutoStart']();
+}
+
+export function GetCachedSNMP(arg1) {
+  return window['go']['main']['App']['GetCachedSNMP'](arg1);
 }
 
 export function GetDataPath() {
@@ -210,8 +230,16 @@ export function PingHost(arg1, arg2, arg3) {
   return window['go']['main']['App']['PingHost'](arg1, arg2, arg3);
 }
 
+export function QuerySNMP(arg1, arg2, arg3) {
+  return window['go']['main']['App']['QuerySNMP'](arg1, arg2, arg3);
+}
+
 export function QuitApp() {
   return window['go']['main']['App']['QuitApp']();
+}
+
+export function RefreshHost(arg1) {
+  return window['go']['main']['App']['RefreshHost'](arg1);
 }
 
 export function RenameFingerprint(arg1, arg2, arg3) {
@@ -258,12 +286,20 @@ export function SetAutoStart(arg1) {
   return window['go']['main']['App']['SetAutoStart'](arg1);
 }
 
+export function SetEventAcknowledged(arg1, arg2) {
+  return window['go']['main']['App']['SetEventAcknowledged'](arg1, arg2);
+}
+
 export function SetFingerprintAutoMatch(arg1) {
   return window['go']['main']['App']['SetFingerprintAutoMatch'](arg1);
 }
 
 export function SetFingerprintKeep(arg1, arg2) {
   return window['go']['main']['App']['SetFingerprintKeep'](arg1, arg2);
+}
+
+export function ShowAndFocus() {
+  return window['go']['main']['App']['ShowAndFocus']();
 }
 
 export function StartDiag(arg1) {

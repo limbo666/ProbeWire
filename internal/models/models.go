@@ -77,6 +77,8 @@ type Host struct {
 	Group        string `json:"group,omitempty"` // trusted, guest, iot, watchlist, ""
 	Color        string `json:"color,omitempty"` // "", red, amber, green, blue, purple, cyan, gray
 	TypeOverride string `json:"typeOverride,omitempty"`
+	ObservedName string `json:"observedName,omitempty"`
+	NameSource   string `json:"nameSource,omitempty"` // dns, gw-dns, mdns, netbios, ssdp, wsd, llmnr, remembered
 }
 
 // HostAnnotation holds user-defined persistent metadata for a device (keyed by MAC or IP).
@@ -87,6 +89,7 @@ type HostAnnotation struct {
 	Group        string    `json:"group"`
 	Color        string    `json:"color"`
 	TypeOverride string    `json:"typeOverride"`
+	ObservedName string    `json:"observedName,omitempty"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
@@ -273,6 +276,7 @@ type AppSettings struct {
 	ScanOnStartupKnownOnly bool          `json:"scanOnStartupKnownOnly"`  // Only auto-scan when matched to a saved/kept network fingerprint
 	ColumnOrder            []string      `json:"columnOrder,omitempty"`   // Custom Monitor table column order
 	HiddenColumns          []string      `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs
+	HiddenCtxItems         []string      `json:"hiddenCtxItems,omitempty"` // Hidden host right-click menu item IDs
 	MainWindow             *WindowBounds `json:"mainWindow,omitempty"`    // Remembered main window geometry (multi-monitor safe)
 	DiagWindow             *WindowBounds `json:"diagWindow,omitempty"`    // Remembered floating Host Diagnostic window geometry
 	Monitor                MonitorConfig `json:"monitor"`

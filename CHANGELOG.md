@@ -2,6 +2,52 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.0.0] - 2026-12-26
+### Added
+- **Universal Read-Only SNMP v1/v2c Inventory (`internal/snmp`, show-only-if-applicable UI, CLI `snmp`):**
+  - Pure-Go, zero-dependency ASN.1 BER SNMP v2c (with v1 fallback) client querying standard **MIB-2 system** (`sysName`, `sysDescr`, `sysUpTime`, `sysLocation`, `sysContact`), **Printer-MIB total page count**, and **`ifTable` interfaces** (index, name, up/down state, speed Mbps, MAC).
+  - **Clean conditional UI ("show if applicable, hide if not"):** the Host Inspector **`SNMP`** tab stays hidden unless a device actually responds to SNMP; right-click **`Query SNMP Info…`** only appears on applicable devices (`router`, `switch`, `ap`, `printer`, `nas`, `server`, `vm`, or already-cached SNMP hosts) and can be toggled in **Options… → General → Right-Click Menu Items**.
+  - On-demand **`Tools → SNMP v1/v2c Inventory Query (Read-Only)`** panel for querying any managed switch, business router, printer, NAS, or UPS.
+  - **CLI:** `probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--format table|json]`.
+
+## [0.9.1] - 2026-12-26
+### Added
+- **Zero-Driver Device Name Discovery Pack** (`internal/discovery/probe`, shared by both GUI & CLI):
+  - **Direct Gateway DNS `PTR` Fallback (`gwptr.go`):** if the OS resolver fails or returns empty (e.g. PC uses `1.1.1.1`, `8.8.8.8`, or DoH), ProbeWire queries the local gateway/router directly on `UDP/53` to recover DHCP hostnames (tagged `gw-dns`).
+  - **Expanded mDNS Queries (`mdns.go`):** added `_apple-mobdev2._tcp`, `_companion-link._tcp`, `_device-info._tcp`, `_androidtvremote2._tcp`, `_adb-tls-connect._tcp`, `_homekit._tcp`, `_mqtt._tcp`, `_nut._tcp`, and `_sftp-ssh._tcp` + matching classifier rules for phones, media, and IoT/UPS devices.
+  - **WS-Discovery (`UDP 3702`, `wsd.go`):** multicast probe running in parallel with mDNS/SSDP to capture ONVIF IP camera/NVR names and hardware tags (`wsd`).
+  - **LLMNR (`UDP 5355`, `llmnr.go`):** targeted unicast fallback solely for hosts still missing a name after DNS/mDNS/NetBIOS/SSDP/WSD (`llmnr`).
+  - **Sticky Observed-Name Memory (`store.RememberObservedNames`):** persists newly discovered hostnames separately from manual `Alias` entries so sleeping mobile phones and IoT devices stay labeled when silent (marked `nameSource: "remembered"`).
+  - **Topology Refresh UX:** clicking **Refresh** on Topology now shows **`Refreshing…`**, updates the summary timestamp (`Updated HH:MM:SS`) with a green fade flash, shows a confirmation toast, and clarifies the tooltip.
+  - **Customizable Right-Click Menu (`Options… → General`):** choose which host right-click menu items appear (Web, RDP, SMB, SSH, Wake-on-LAN, Refresh, Diag, IP Conflict, Set Type, Edit Notes, Mute/Rule, Color Swatches, Copy IP/MAC/JSON) with **Show All** and **Minimal Preset** buttons; redundant dividers collapse automatically (`HiddenCtxItems`).
+
+## [0.9.0] - 2026-12-26
+### Added
+- **Interactive Network Topology View** (`internal/topology`, **OPERATE → Topology**, CLI `topology`):
+  - Shared pure-Go logical topology builder organizing discovered hosts into **WAN → Gateway → Core Infra (Routers / Switches / APs) → Servers & NAS → Endpoints & IoT** (synthesizes a gateway anchor when absent, highlights shared/duplicate MACs with dotted amber links, and deterministically sorts by IPv4).
+  - Pure-SVG interactive canvas (zero external JS dependencies, classic flat Neutral Dark / Light theme): drag to pan, mouse-wheel zoom, **Fit**, **Color Mode** (`Watch State` / `Color Tag` / `Device Type`), **Online only** filter, search highlight/dimming, live Watch updates, inline **`?`** help popover, and **`SAVED`** snapshot frame awareness.
+  - Docked **Node Detail Drawer** on click with one-click **Web**, **Diag**, **Edit**, **Conflict**, and **Monitor** actions; double-click any node to launch its web UI.
+  - **Export** as **SVG**, **Graphviz DOT** (`.dot`), or **JSON** from both GUI and CLI.
+  - **CLI:** `probewire-cli topology [--from scan.json] [--profile standard] [--targets "192.168.1.0/24"] [--format tree|json|dot] [--out file]`.
+- **On-Demand Single-Host Refresh & Live Test Row Sync:**
+  - Right-click any host → **`Refresh Host Status Now`** (`RefreshHost`) re-probes just that IP (ICMP + ARP + TCP/banners) and updates its row, Inspector, and Topology node in place without re-scanning the entire subnet.
+  - Running **`Host Diagnostic`** (`Diag`) or **`Check IP Conflict`** on a listed host now automatically updates that host's row in Monitor (online/offline state, RTT, newly resolved ARP MAC/vendor, `DUP`/conflict status, and `Discovery / Change` note) in real time via `host:updated`.
+
+## [0.8.3] - 2026-12-26
+### Fixed
+- **Background Guard Events Persistence & Empty-State Text:** Background Guard events (`passive mDNS/SSDP`, `heartbeat`, `OS network changes`) are now recorded into `monitor.Tracker` (`RecordExternalEvent`) so they receive IDs, count toward unread badges & tray status dots, survive tab switches, support Mark Read/Unread, and appear in CSV/JSON exports. Updated the **Events** empty-state message to reflect Background Guard (clickable link to **Options → Event Actions**) alongside Watch and Scan.
+
+## [0.8.2] - 2026-12-26
+### Added
+- **Saved Snapshot Mode & Live Report Age Indicator:**
+  - Restored saved scan reports (`PersistResults`) now visually stand apart from live scans with an amber **`SAVED`** badge & tinted Operations Strip showing exact timestamp + age, plus an amber inset border around the Monitor table (`Saved snapshot from ... — NOT live. Click Scan or Watch to refresh.`). Cleared automatically the moment a new Scan or Watch sweep starts.
+  - Added a live **Report Age** indicator in the status bar for **all** loaded reports (`Report: just now` / `4m ago` / `Saved: 6h ago`), auto-refreshing every 30 seconds with full timestamp tooltip and subtle green (`< 2m`) / amber (`≥ 10m` or saved) color cues.
+- **Events List Unread / Outstanding Indicators:** unread events (`!acknowledged && type != BASELINE`) now stand out in the **Events** table with an amber dot column, left accent stripe, tinted row, semi-bold text, and `UNREAD` badge. Added an **Unread only** filter checkbox, live `N unread` counter, click-dot / double-click-row toggle to mark individual events read or unread (`SetEventAcknowledged`), and fixed **Mark All Read** to refresh the table immediately.
+
+## [0.8.1] - 2026-12-25
+### Added
+- **Single-Instance Lock & Focus Existing Window:** launching `probewire.exe` when an instance is already running (visible, minimized, or hidden in the System Tray) now restores, raises, and focuses the existing window via Wails `SingleInstanceLock` + native Win32 focus helper (`internal/winbounds/focus_windows.go`), preventing duplicate tray icons, scanners, or settings conflicts. Duplicate `--tray` / `--minimized` launches stay silent. (`probewire-cli.exe` remains free to run alongside the GUI.)
+
 ## [0.8.0] - 2026-12-25
 ### Added
 - **Snapshot Diff Compare** (`internal/diff`, **Tools → Snapshot Diff Compare**, CLI `diff`):

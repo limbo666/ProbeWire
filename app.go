@@ -24,6 +24,8 @@ import (
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
 	"github.com/probewire/probewire/internal/netfp"
+	"github.com/probewire/probewire/internal/snmp"
+	"github.com/probewire/probewire/internal/topology"
 	"github.com/probewire/probewire/internal/tray"
 	"github.com/probewire/probewire/internal/version"
 	"github.com/probewire/probewire/internal/winbounds"
@@ -49,6 +51,7 @@ type App struct {
 	cancelDiag    context.CancelFunc
 	lastScan      models.ScanSummary
 	lastWiFi      wlan.ScanReport
+	snmpCache     map[string]snmp.Info
 	lastWiFiBSSID string
 	lastWiFiCh    int
 	roamingLog    []wlan.RoamingEvent
@@ -313,6 +316,11 @@ func (a *App) ImportBackup() (bool, error) {
 	return true, nil
 }
 
+// ShowAndFocus restores the main window (from tray, minimized, or background) and brings it to front.
+func (a *App) ShowAndFocus() {
+	a.showMainWindow()
+}
+
 func (a *App) showMainWindow() {
 	if a.ctx == nil {
 		return
@@ -320,6 +328,7 @@ func (a *App) showMainWindow() {
 	wailsRuntime.WindowUnminimise(a.ctx)
 	wailsRuntime.WindowShow(a.ctx)
 	wailsRuntime.Show(a.ctx)
+	winbounds.FocusProcessWindow("ProbeWire")
 }
 
 func (a *App) emitUI(name string, payload interface{}) {
@@ -485,7 +494,9 @@ func (a *App) handleGuardEvent(ev models.ChangeEvent) {
 	if a.ctx == nil {
 		return
 	}
+	ev = a.tracker.RecordExternalEvent(ev)
 	wailsRuntime.EventsEmit(a.ctx, "monitor:event", ev)
+	a.emitMonitorStatus()
 	actCfg := a.engine.GetSettings().Monitor.Actions
 	if a.engine.GetSettings().Monitor.NotifySound {
 		actCfg.SoundEnabled = true
@@ -713,6 +724,7 @@ func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamP
 	a.mu.Lock()
 	a.lastScan = summary
 	a.mu.Unlock()
+	a.engine.Store.RememberObservedNames(summary.Hosts)
 	_ = a.engine.Store.SaveSnapshot(a.engine.GetSettings().ActiveProfileID, summary)
 	return summary, merged, events, nil
 }
@@ -883,6 +895,15 @@ func (a *App) AcknowledgeEvents() {
 	a.emitMonitorStatus()
 }
 
+// SetEventAcknowledged marks a single change event as read or unread by ID.
+func (a *App) SetEventAcknowledged(id int64, ack bool) bool {
+	ok := a.tracker.SetEventAcknowledged(id, ack)
+	if ok {
+		a.emitMonitorStatus()
+	}
+	return ok
+}
+
 // ClearEvents clears recorded change events.
 func (a *App) ClearEvents() {
 	a.tracker.ClearEvents()
@@ -1051,6 +1072,7 @@ func (a *App) StartDiag(cfg diag.Config) error {
 				"sample": sample,
 				"stats":  stats,
 			})
+			a.applyDiagStatusToHost(sample, stats)
 		})
 		if err != nil {
 			wailsRuntime.EventsEmit(a.ctx, "diag:error", err.Error())
@@ -1075,7 +1097,11 @@ func (a *App) StopDiag() {
 func (a *App) CheckIPConflict(ip string, samples int) (conflict.Report, error) {
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 	defer cancel()
-	return conflict.CheckIP(ctx, ip, samples)
+	rep, err := conflict.CheckIP(ctx, ip, samples)
+	if err == nil {
+		a.applyConflictStatusToHost(rep)
+	}
+	return rep, err
 }
 
 // CheckWindowsConflictEvents inspects Windows Event Log for Event ID 4199 (duplicate IPv4).
@@ -1490,4 +1516,331 @@ func (a *App) ExportDiffJSON(rep diff.Report) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+
+// BuildTopology constructs a logical network topology graph from the currently loaded hosts.
+func (a *App) BuildTopology() topology.Graph {
+	a.mu.Lock()
+	hosts := append([]models.Host(nil), a.lastScan.Hosts...)
+	cidr := a.lastScan.CIDR
+	if cidr == "" {
+		cidr = a.lastScan.Targets
+	}
+	a.mu.Unlock()
+
+	gw := ""
+	label := ""
+	if a.activeFP.ID != "" {
+		gw = a.activeFP.GatewayIP
+		label = a.activeFP.Name
+		if cidr == "" {
+			cidr = a.activeFP.CIDR
+		}
+	}
+	if label == "" {
+		if p, ok := a.engine.Store.GetProfile(a.engine.GetSettings().ActiveProfileID); ok {
+			label = p.Name
+		}
+	}
+	return topology.Build(hosts, gw, cidr, label)
+}
+
+// ExportTopologyJSON prompts for a save path and writes the topology graph as JSON.
+func (a *App) ExportTopologyJSON() (string, error) {
+	g := a.BuildTopology()
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Network Topology (JSON)",
+		DefaultFilename: fmt.Sprintf("probewire-topology-%s.json", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "JSON Files (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := g.ToJSON()
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportTopologyDOT prompts for a save path and writes the topology graph as Graphviz DOT.
+func (a *App) ExportTopologyDOT() (string, error) {
+	g := a.BuildTopology()
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Network Topology (Graphviz DOT)",
+		DefaultFilename: fmt.Sprintf("probewire-topology-%s.dot", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "Graphviz DOT (*.dot)", Pattern: "*.dot"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := export.WriteFile(path, []byte(g.ToDOT())); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ExportTopologySVG prompts for a save path and writes the rendered topology SVG diagram.
+func (a *App) ExportTopologySVG(svg string) (string, error) {
+	if strings.TrimSpace(svg) == "" {
+		return "", fmt.Errorf("topology diagram is empty")
+	}
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Network Topology (SVG)",
+		DefaultFilename: fmt.Sprintf("probewire-topology-%s.svg", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "SVG Image (*.svg)", Pattern: "*.svg"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	if err := export.WriteFile(path, []byte(svg)); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// RefreshHost re-probes a single IP on demand (ICMP + ARP + quick TCP/banners), updates the
+// in-memory scan/watch row immediately, and emits "host:updated" to the UI.
+func (a *App) RefreshHost(ip string) (models.Host, error) {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return models.Host{}, fmt.Errorf("IP address is empty")
+	}
+	a.mu.Lock()
+	var prev models.Host
+	prevIdx := -1
+	for i, h := range a.lastScan.Hosts {
+		if h.IP == ip {
+			prev = h
+			prevIdx = i
+			break
+		}
+	}
+	a.mu.Unlock()
+
+	cfg := a.engine.ProfileConfig("standard")
+	cfg.Targets = ip
+	cfg.UseMDNS = false
+	cfg.UseSSDP = false
+	cfg.AliveOnlyARP = false
+	cfg.TimeoutMs = 900
+	cfg.Retries = 1
+	cfg.Concurrency = 4
+
+	ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
+	defer cancel()
+	sum, err := a.engine.Scan(ctx, cfg, lan.Callbacks{})
+	if err != nil {
+		return prev, err
+	}
+
+	now := time.Now()
+	var updated models.Host
+	if len(sum.Hosts) > 0 {
+		updated = sum.Hosts[0]
+		updated.Online = true
+		updated.Probing = false
+		updated.LastSeen = now
+		if prevIdx >= 0 {
+			updated.FirstSeen = prev.FirstSeen
+			updated.WatchSeen = prev.WatchSeen
+			updated.WatchTotal = prev.WatchTotal
+			updated.ReliabilityPct = prev.ReliabilityPct
+			updated.ReliabilityLabel = prev.ReliabilityLabel
+			updated.IsGateway = updated.IsGateway || prev.IsGateway
+			updated.IsSelf = updated.IsSelf || prev.IsSelf
+			updated.DuplicateMAC = updated.DuplicateMAC || prev.DuplicateMAC
+			if updated.MAC == "" {
+				updated.MAC = prev.MAC
+				updated.Vendor = prev.Vendor
+			}
+			if prev.MAC != "" && updated.MAC != "" && !strings.EqualFold(prev.MAC, updated.MAC) {
+				updated.MonitorState = "changed"
+				updated.LastChange = fmt.Sprintf("MAC changed (%s)", updated.MAC)
+			} else if !prev.Online {
+				updated.MonitorState = "online"
+				updated.LastChange = fmt.Sprintf("Back online (%.1f ms)", updated.RTTMs)
+			} else {
+				updated.MonitorState = "online"
+				if updated.RTTMs > 0 {
+					updated.LastChange = fmt.Sprintf("Refreshed (%.1f ms)", updated.RTTMs)
+				} else {
+					updated.LastChange = "Refreshed (online)"
+				}
+			}
+		} else {
+			updated.MonitorState = "new"
+			updated.LastChange = "Discovered via Refresh"
+		}
+	} else {
+		updated = prev
+		updated.IP = ip
+		updated.Online = false
+		updated.Probing = false
+		updated.RTTMs = 0
+		updated.MonitorState = "offline"
+		updated.LastChange = "Refreshed (unreachable)"
+	}
+
+	a.engine.Store.ApplyAnnotation(&updated)
+	a.engine.Store.RememberObservedNames([]models.Host{updated})
+	a.storeUpdatedHost(updated)
+	return updated, nil
+}
+
+func (a *App) applyDiagStatusToHost(sample diag.Sample, st diag.Stats) {
+	ip := strings.TrimSpace(sample.IP)
+	if ip == "" {
+		return
+	}
+	a.mu.Lock()
+	var prev models.Host
+	found := false
+	for _, h := range a.lastScan.Hosts {
+		if h.IP == ip {
+			prev = h
+			found = true
+			break
+		}
+	}
+	a.mu.Unlock()
+	if !found {
+		return
+	}
+
+	updated := prev
+	updated.Probing = false
+	updated.Online = sample.Reachable
+	if sample.ICMPOK && sample.RTTMs > 0 {
+		updated.RTTMs = sample.RTTMs
+	} else if !sample.Reachable {
+		updated.RTTMs = 0
+	}
+	if sample.ARPOK && sample.MAC != "" {
+		updated.MAC = sample.MAC
+		if st.LastVendor != "" {
+			updated.Vendor = st.LastVendor
+		} else if sample.Vendor != "" {
+			updated.Vendor = sample.Vendor
+		}
+	}
+	if sample.Reachable {
+		updated.LastSeen = time.Now()
+	}
+	switch {
+	case st.ConflictDetected:
+		updated.DuplicateMAC = true
+		updated.MonitorState = "changed"
+		updated.LastChange = "Diag: IP CONFLICT"
+	case sample.Event == "came_online":
+		updated.MonitorState = "online"
+		updated.LastChange = "Diag: came online"
+	case sample.Event == "went_offline":
+		updated.MonitorState = "offline"
+		updated.LastChange = "Diag: went offline"
+	case sample.Reachable:
+		updated.MonitorState = "online"
+		if sample.ICMPOK {
+			updated.LastChange = fmt.Sprintf("Diag: %.1f ms", sample.RTTMs)
+		} else {
+			updated.LastChange = "Diag: reachable"
+		}
+	default:
+		updated.MonitorState = "offline"
+		updated.LastChange = "Diag: unreachable"
+	}
+
+	a.storeUpdatedHost(updated)
+}
+
+func (a *App) applyConflictStatusToHost(rep conflict.Report) {
+	ip := strings.TrimSpace(rep.IP)
+	if ip == "" {
+		return
+	}
+	a.mu.Lock()
+	var prev models.Host
+	found := false
+	for _, h := range a.lastScan.Hosts {
+		if h.IP == ip {
+			prev = h
+			found = true
+			break
+		}
+	}
+	a.mu.Unlock()
+	if !found {
+		return
+	}
+	updated := prev
+	if rep.ConflictDetected {
+		updated.DuplicateMAC = true
+		updated.MonitorState = "changed"
+		updated.LastChange = fmt.Sprintf("Conflict: %d MACs (%s)", len(rep.MACs), rep.Confidence)
+	} else {
+		updated.LastChange = "Conflict check: clean"
+	}
+	a.storeUpdatedHost(updated)
+}
+
+func (a *App) storeUpdatedHost(updated models.Host) {
+	a.mu.Lock()
+	replaced := false
+	for i := range a.lastScan.Hosts {
+		if a.lastScan.Hosts[i].IP == updated.IP {
+			a.lastScan.Hosts[i] = updated
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		a.lastScan.Hosts = append(a.lastScan.Hosts, updated)
+	}
+	a.mu.Unlock()
+
+	a.tracker.UpsertHost(updated)
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", updated)
+	}
+	a.emitMonitorStatus()
+}
+
+// QuerySNMP runs a read-only SNMP v2c (with v1 fallback) query against ip:161.
+// Returns (info, true, nil) only when the device actually responds to SNMP.
+func (a *App) QuerySNMP(ip, community string, includeInterfaces bool) (snmp.Info, bool, error) {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return snmp.Info{}, false, fmt.Errorf("IP address is empty")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
+	defer cancel()
+	info, ok, err := snmp.Query(ctx, ip, community, 1200*time.Millisecond, includeInterfaces)
+	if err != nil || !ok {
+		return snmp.Info{}, false, err
+	}
+	a.mu.Lock()
+	if a.snmpCache == nil {
+		a.snmpCache = make(map[string]snmp.Info)
+	}
+	a.snmpCache[ip] = info
+	a.mu.Unlock()
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "snmp:updated", info)
+	}
+	return info, true, nil
+}
+
+// GetCachedSNMP returns previously collected SNMP info for ip, if any.
+func (a *App) GetCachedSNMP(ip string) (snmp.Info, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.snmpCache == nil {
+		return snmp.Info{}, false
+	}
+	info, ok := a.snmpCache[strings.TrimSpace(ip)]
+	return info, ok
 }
