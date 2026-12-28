@@ -67,7 +67,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">1.0.1</span>
+          <span id="versionLabel" class="app-ver">1.1.1</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -197,6 +197,7 @@
 
         <div class="fb-group" title="Visual organization">
           <button id="columnsBtn" type="button" class="btn btn-sm" title="Show/hide and reorder Monitor table columns (or drag column headers)">Columns ▾</button>
+          <button id="toggleInspectorBtn" type="button" class="btn btn-sm" title="Toggle Details pane (when off, clicking rows keeps it closed until re-enabled)">Details</button>
           <label class="check-inline" title="Group rows together by their assigned color tag (then sorted by IP)"><input id="groupByColorChk" type="checkbox" /> Group by Color</label>
           <button type="button" class="help-q" data-help="color-group" aria-label="Help: Color Grouping and Type Overrides">?</button>
         </div>
@@ -285,7 +286,7 @@
               <div id="inspIP" class="insp-ip mono">—</div>
               <div id="inspSub" class="insp-sub">—</div>
             </div>
-            <button id="closeInspectorBtn" class="btn btn-icon" title="Close">×</button>
+            <button id="closeInspectorBtn" class="btn btn-icon" title="Close Details pane permanently (click Details button to re-enable)">×</button>
           </div>
 
           <div class="insp-tabs">
@@ -338,6 +339,7 @@
           <button id="topoFitBtn" type="button" class="btn btn-sm" title="Fit entire topology in view">Fit</button>
         </div>
         <button id="topoRefreshBtn" type="button" class="btn btn-sm" title="Rebuild topology map from currently loaded hosts (use Scan in Monitor to probe the network)">Refresh</button>
+        <button id="topoDiscoverBtn" type="button" class="btn btn-sm" title="Walk managed switches/routers/APs via read-only SNMP Bridge-MIB &amp; LLDP-MIB to discover real switch ports and uplinks">Switch Ports</button>
         <div class="menu-wrap">
           <button id="topoExportBtn" type="button" class="btn btn-sm" title="Export network topology as JSON, Graphviz DOT, or SVG">Export ▾</button>
           <div id="topoExportDropdown" class="dropdown hidden">
@@ -358,13 +360,15 @@
             No hosts loaded yet. Run <button type="button" class="inline-action-link" data-ui-action="scan">Scan</button> or start <button type="button" class="inline-action-link" data-ui-action="watch">Watch</button> to build your network topology map.
           </div>
           <div class="topo-legend mono">
+            <span><i class="lg-line lg-verified"></i>Verified (SNMP/LLDP/Wi-Fi)</span>
+            <span><i class="lg-line lg-pinned"></i>Pinned</span>
+            <span><i class="lg-line lg-logical"></i>Logical (unknown port)</span>
+            <span class="lg-sep">·</span>
             <span><i class="lg-dot lg-online"></i>Online</span>
             <span><i class="lg-dot lg-new"></i>New</span>
-            <span><i class="lg-dot lg-changed"></i>Changed</span>
-            <span><i class="lg-dot lg-missing"></i>Miss</span>
             <span><i class="lg-dot lg-offline"></i>Offline</span>
             <span class="lg-sep">·</span>
-            <span>Drag to pan · Wheel to zoom · Click node to inspect · Double-click for Web UI</span>
+            <span>Drag pan · Wheel zoom · Click node to inspect / pin link</span>
           </div>
         </div>
 
@@ -688,14 +692,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v1.0.1</div>
+              <div id="aboutVersionPill" class="about-ver mono">v1.1.1</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">1.0.1</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">1.1.1</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -730,7 +734,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v1.0.1</span>
+        <span id="statusVer">v1.1.1</span>
       </div>
     </footer>
   </div>
@@ -927,6 +931,7 @@
     <div class="ctx-sep"></div>
     <button data-ctx="set-type">Set Device Type…</button>
     <button data-ctx="edit-notes">Edit Name / Notes…</button>
+    <button data-ctx="details">Show Details Pane</button>
     <button data-ctx="toggle-mute" id="ctxMuteBtn">Mute Actions for Host</button>
     <button data-ctx="host-rule">Action Rule for Host…</button>
     <div class="ctx-color-row" id="ctxColorRow" title="Assign Color Group"></div>
@@ -993,6 +998,7 @@
               </div>
             </div>
             <label class="check-row" style="margin-top:6px"><input id="setGroupByColor" type="checkbox" /> Group hosts by Color tag by default</label>
+            <label class="check-row" style="margin-top:4px"><input id="setInspectorAuto" type="checkbox" checked /> Open Details pane automatically when clicking a host row</label>
             <label class="check-row" style="margin-top:4px"><input id="setAutoStart" type="checkbox" /> Start with Windows silently in System Tray (<code>--tray</code>, current user only)</label>
             <fieldset class="group-box" style="margin-top:10px">
               <legend>Automatic Scanning</legend>
@@ -1021,6 +1027,7 @@
                 <label class="check-row"><input type="checkbox" data-ctx-pref="snmp" checked /> Query SNMP (when applicable)</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="set-type" checked /> Set Device Type</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="edit-notes" checked /> Edit Name / Notes</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="details" checked /> Show Details Pane</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-mute" checked /> Mute Actions for Host</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="host-rule" checked /> Action Rule for Host</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="colors" checked /> Color Swatches</label>

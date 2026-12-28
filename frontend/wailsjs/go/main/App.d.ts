@@ -42,6 +42,8 @@ export function DeleteProfile(arg1:string):Promise<void>;
 
 export function DetectCurrentFingerprint(arg1:string):Promise<netfp.Detected>;
 
+export function DiscoverSwitchTopology(arg1:string,arg2:string):Promise<number>;
+
 export function ExportBackup():Promise<string>;
 
 export function ExportCSV():Promise<string>;
@@ -159,6 +161,8 @@ export function SetEventAcknowledged(arg1:number,arg2:boolean):Promise<boolean>;
 export function SetFingerprintAutoMatch(arg1:boolean):Promise<void>;
 
 export function SetFingerprintKeep(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetHostUplink(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function ShowAndFocus():Promise<void>;
 

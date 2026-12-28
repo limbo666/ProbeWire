@@ -201,6 +201,8 @@ func main() {
 		community := fs.String("community", "public", "Read-only SNMP v1/v2c community string")
 		timeoutMs := fs.Int("timeout", 1200, "Per-request timeout (ms)")
 		showIf := fs.Bool("interfaces", false, "Walk MIB-2 interface table (ifTable)")
+		showFDB := fs.Bool("fdb", false, "Walk Bridge-MIB MAC-to-port forwarding table")
+		showLLDP := fs.Bool("lldp", false, "Walk LLDP-MIB neighbor uplink table")
 		format := fs.String("format", "table", "Output format: table | json")
 		if len(os.Args) < 3 {
 			fatal(fmt.Errorf("usage: probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--format table|json]"))
@@ -258,12 +260,35 @@ func main() {
 				_ = w.Flush()
 			}
 		}
+		if *showFDB || *showLLDP {
+			sCtx, sCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer sCancel()
+			links, lok, _ := snmp.DiscoverSwitchLinks(sCtx, ip, *community, time.Duration(*timeoutMs)*time.Millisecond)
+			if lok {
+				if *showLLDP && len(links.LLDP) > 0 {
+					fmt.Printf("\nLLDP Neighbors (%d):\n", len(links.LLDP))
+					for _, n := range links.LLDP {
+						fmt.Printf("  %s -> %s (%s) [%s]\n", n.LocalPort, n.SysName, n.PortID, n.ChassisID)
+					}
+				}
+				if *showFDB && len(links.FDB) > 0 {
+					fmt.Printf("\nBridge-MIB MAC Table (%d):\n", len(links.FDB))
+					for _, f := range links.FDB {
+						fmt.Printf("  %s -> %s\n", f.MAC, f.PortName)
+					}
+				}
+			} else {
+				fmt.Println("\nNo Bridge-MIB / LLDP-MIB data returned.")
+			}
+		}
 
 	case "topology":
 		fs := flag.NewFlagSet("topology", flag.ExitOnError)
 		fromFile := fs.String("from", "", "Build topology from a saved ProbeWire JSON scan file instead of scanning live")
 		profile := fs.String("profile", "standard", "Scan profile when running live: quick | standard | deep")
 		targets := fs.String("targets", "", "Optional target CIDR/range when running live")
+		snmpSwitch := fs.String("snmp-switch", "", "Optional managed switch IP to walk Bridge-MIB/LLDP-MIB for real port links")
+		community := fs.String("community", "public", "Read-only SNMP community string for --snmp-switch")
 		format := fs.String("format", "tree", "Output format: tree | json | dot")
 		outFile := fs.String("out", "", "Optional output file path")
 		_ = fs.Parse(os.Args[2:])
@@ -309,7 +334,20 @@ func main() {
 			label = fmt.Sprintf("Live %s scan", *profile)
 		}
 
-		g := topology.Build(hosts, gw, cidr, label)
+		var vLinks []topology.VerifiedLink
+		if *snmpSwitch != "" {
+			sCtx, sCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer sCancel()
+			if sl, ok, _ := snmp.DiscoverSwitchLinks(sCtx, *snmpSwitch, *community, 1200*time.Millisecond); ok {
+				for _, l := range sl.LLDP {
+					vLinks = append(vLinks, topology.VerifiedLink{ParentIP: *snmpSwitch, ChildMAC: l.ChassisID, ChildName: l.SysName, PortLabel: l.LocalPort, Source: "lldp"})
+				}
+				for _, f := range sl.FDB {
+					vLinks = append(vLinks, topology.VerifiedLink{ParentIP: *snmpSwitch, ChildMAC: f.MAC, PortLabel: f.PortName, Source: "snmp-fdb"})
+				}
+			}
+		}
+		g := topology.BuildWithOptions(hosts, topology.BuildOptions{GatewayIP: gw, CIDR: cidr, Label: label, VerifiedLinks: vLinks})
 		switch strings.ToLower(*format) {
 		case "json":
 			data, err := g.ToJSON()
@@ -1000,8 +1038,8 @@ Usage:
   probewire-cli action-test [--popup] [--popup-corner ...] [--popup-sec 6] [--popup-theme dark|light]
                             [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--script cmd]
   probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]
-  probewire-cli topology [--from scan.json] [--profile standard] [--targets "192.168.1.0/24"] [--format tree|json|dot] [--out file]
-  probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--format table|json]
+  probewire-cli topology [--from scan.json] [--profile standard] [--targets "192.168.1.0/24"] [--snmp-switch IP] [--community public] [--format tree|json|dot] [--out file]
+  probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--fdb] [--lldp] [--format table|json]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]

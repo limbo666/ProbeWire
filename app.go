@@ -53,6 +53,7 @@ type App struct {
 	lastScan      models.ScanSummary
 	lastWiFi      wlan.ScanReport
 	snmpCache     map[string]snmp.Info
+	verifiedLinks []topology.VerifiedLink
 	lastWiFiBSSID string
 	lastWiFiCh    int
 	roamingLog    []wlan.RoamingEvent
@@ -79,10 +80,7 @@ func (a *App) startup(ctx context.Context) {
 		GetNetSig:     a.currentNetSig,
 		OnNetChanged: func(_, _ string) {
 			if det, err := a.engine.NetFP.Detect(""); err == nil {
-				a.mu.Lock()
-				a.activeFP = det
-				a.mu.Unlock()
-				wailsRuntime.EventsEmit(a.ctx, "netfp:active", det)
+				a.reconcileActiveNetwork(det, "os-net-change")
 			}
 		},
 	})
@@ -684,15 +682,13 @@ func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamP
 		a.emitMonitorStatus()
 	}()
 
-	// Detect live network fingerprint (gateway IP/MAC + CIDR + SSID) for automatic annotation recall.
+	// Detect live network fingerprint and isolate from any previously loaded different network
+	// BEFORE scanning or enriching annotations (prevents poisoning saved Starlink/Home/Office data).
 	if det, err := a.engine.NetFP.Detect(cfg.AdapterName); err == nil {
-		a.mu.Lock()
-		a.activeFP = det
-		a.mu.Unlock()
+		a.reconcileActiveNetwork(det, "scan")
 		if det.Known {
 			a.engine.NetFP.TouchScan(det.ID)
 		}
-		wailsRuntime.EventsEmit(a.ctx, "netfp:active", det)
 	}
 
 	summary, err := a.engine.Scan(scanCtx, cfg, lan.Callbacks{
@@ -705,12 +701,20 @@ func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamP
 			}
 		},
 		EnrichMeta: func(h *models.Host) {
-			a.engine.Store.ApplyAnnotation(h)
 			a.mu.Lock()
-			fpID := a.activeFP.ID
+			det := a.activeFP
 			a.mu.Unlock()
-			if fpID != "" {
-				a.engine.NetFP.ApplyAnnotations(fpID, h)
+			if det.ID != "" && det.Known {
+				// Exact fingerprint match: recall only this network's saved remarks/colors/types.
+				a.engine.NetFP.ApplyAnnotations(det.ID, h)
+				if a.activeProfileMatches(det) {
+					a.engine.Store.ApplyAnnotation(h)
+				}
+				return
+			}
+			// Unknown/new network: only apply store annotations if active profile is safe ("default" or matches CIDR).
+			if det.ID == "" || a.activeProfileMatches(det) {
+				a.engine.Store.ApplyAnnotation(h)
 			}
 		},
 	})
@@ -1260,11 +1264,137 @@ func storeKey(mac, ip string) string {
 func (a *App) DetectCurrentFingerprint(adapterName string) (netfp.Detected, error) {
 	det, err := a.engine.NetFP.Detect(adapterName)
 	if err == nil {
-		a.mu.Lock()
-		a.activeFP = det
-		a.mu.Unlock()
+		a.reconcileActiveNetwork(det, "detect")
 	}
 	return det, err
+}
+
+// profileMatchesFingerprint returns true when profile p safely matches the live detected network.
+func profileMatchesFingerprint(p models.NetworkProfile, det netfp.Detected) bool {
+	if p.ID == "" || p.ID == "default" {
+		return true
+	}
+	if det.Known && det.Name != "" && strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(det.Name)) {
+		return true
+	}
+	if det.CIDR != "" && strings.TrimSpace(p.Targets) != "" {
+		for _, tok := range strings.Split(p.Targets, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), strings.TrimSpace(det.CIDR)) {
+				// If fingerprint is known under a different name, don't cross-contaminate!
+				if det.Known && det.Name != "" && !strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(det.Name)) {
+					return false
+				}
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *App) activeProfileMatches(det netfp.Detected) bool {
+	pid := a.engine.GetSettings().ActiveProfileID
+	if pid == "" || pid == "default" {
+		return true
+	}
+	p, ok := a.engine.Store.GetProfile(pid)
+	if !ok {
+		return true
+	}
+	return profileMatchesFingerprint(p, det)
+}
+
+// reconcileActiveNetwork detects when the PC moves to a different network fingerprint (or when a
+// restored snapshot/profile belongs to a different network), isolates in-memory state immediately,
+// and switches the active profile safely so saved networks (e.g. Starlink/Home/Office) are never poisoned.
+func (a *App) reconcileActiveNetwork(det netfp.Detected, reason string) {
+	a.mu.Lock()
+	prev := a.activeFP
+	lastCIDR := strings.TrimSpace(a.lastScan.CIDR)
+	if lastCIDR == "" {
+		lastCIDR = strings.TrimSpace(a.lastScan.Targets)
+	}
+	hasHosts := len(a.lastScan.Hosts) > 0
+	a.activeFP = det
+	a.mu.Unlock()
+
+	fpChanged := prev.ID != "" && det.ID != "" && prev.ID != det.ID
+	snapMismatch := hasHosts && det.CIDR != "" && lastCIDR != "" && !strings.EqualFold(strings.Split(lastCIDR, ",")[0], det.CIDR)
+
+	settings := a.engine.GetSettings()
+	curPID := settings.ActiveProfileID
+	if curPID == "" {
+		curPID = "default"
+	}
+	curProfile, _ := a.engine.Store.GetProfile(curPID)
+	profMismatch := curPID != "default" && !profileMatchesFingerprint(curProfile, det)
+
+	newPID := curPID
+	profileChanged := false
+	if profMismatch || (fpChanged && det.Known) {
+		// Look for a saved profile that matches the new network fingerprint.
+		matched := ""
+		for _, p := range a.engine.Store.ListProfiles() {
+			if p.ID != "default" && profileMatchesFingerprint(p, det) {
+				matched = p.ID
+				break
+			}
+		}
+		if matched != "" {
+			newPID = matched
+		} else if profMismatch {
+			// New/unknown network: step off the saved profile onto clean Default (Ad-hoc)!
+			newPID = "default"
+		}
+		if newPID != curPID {
+			if err := a.engine.Store.SetActiveProfile(newPID); err == nil {
+				profileChanged = true
+			}
+		}
+	}
+
+	if fpChanged || snapMismatch || profileChanged {
+		a.mu.Lock()
+		a.lastScan = models.ScanSummary{}
+		a.verifiedLinks = nil
+		a.snmpCache = nil
+		a.mu.Unlock()
+		a.tracker.ClearAll()
+		a.emitMonitorStatus()
+
+		prevLabel := prev.Name
+		if prevLabel == "" {
+			prevLabel = prev.ID
+		}
+		if prevLabel == "" && curProfile.Name != "" {
+			prevLabel = curProfile.Name
+		}
+		newLabel := det.Name
+		if newLabel == "" {
+			newLabel = det.ID
+		}
+		newProfName := "Default (Ad-hoc)"
+		if np, ok := a.engine.Store.GetProfile(newPID); ok && np.Name != "" {
+			newProfName = np.Name
+		}
+		if a.ctx != nil {
+			wailsRuntime.EventsEmit(a.ctx, "netfp:switched", map[string]interface{}{
+				"prevId":         prev.ID,
+				"prevName":       prevLabel,
+				"newId":          det.ID,
+				"newName":        newLabel,
+				"newKnown":       det.Known,
+				"newCidr":        det.CIDR,
+				"profileChanged": profileChanged,
+				"profileId":      newPID,
+				"profileName":    newProfName,
+				"reason":         reason,
+			})
+		}
+	}
+
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "netfp:active", det)
+	}
 }
 
 func (a *App) GetFingerprintPath() string {
@@ -1523,7 +1653,8 @@ func (a *App) ExportDiffJSON(rep diff.Report) (string, error) {
 }
 
 
-// BuildTopology constructs a logical network topology graph from the currently loaded hosts.
+// BuildTopology constructs an honest topology combining user-pinned links, SNMP Bridge-MIB/LLDP
+// verified links, live passive Wi-Fi AP BSSID association for SELF, and a logical LAN segment bus.
 func (a *App) BuildTopology() topology.Graph {
 	a.mu.Lock()
 	hosts := append([]models.Host(nil), a.lastScan.Hosts...)
@@ -1531,7 +1662,12 @@ func (a *App) BuildTopology() topology.Graph {
 	if cidr == "" {
 		cidr = a.lastScan.Targets
 	}
+	vLinks := append([]topology.VerifiedLink(nil), a.verifiedLinks...)
 	a.mu.Unlock()
+
+	for i := range hosts {
+		a.engine.Store.ApplyAnnotation(&hosts[i])
+	}
 
 	gw := ""
 	label := ""
@@ -1547,7 +1683,111 @@ func (a *App) BuildTopology() topology.Graph {
 			label = p.Name
 		}
 	}
-	return topology.Build(hosts, gw, cidr, label)
+
+	// Best-effort passive Wi-Fi link for SELF (zero active scan delay).
+	var wifiLink *topology.WiFiLink
+	if rep := a.engine.ScanWiFi(false); rep.Connection != nil && (rep.Connection.BSSID != "" || rep.Connection.SSID != "") {
+		wifiLink = &topology.WiFiLink{
+			SSID:    rep.Connection.SSID,
+			BSSID:   rep.Connection.BSSID,
+			Band:    rep.Connection.Band,
+			Channel: rep.Connection.Channel,
+			Vendor:  rep.Connection.Vendor,
+		}
+	}
+
+	return topology.BuildWithOptions(hosts, topology.BuildOptions{
+		GatewayIP:     gw,
+		CIDR:          cidr,
+		Label:         label,
+		WiFi:          wifiLink,
+		VerifiedLinks: vLinks,
+	})
+}
+
+// SetHostUplink saves a manual "Connected To / Port" topology link per network profile.
+func (a *App) SetHostUplink(mac, ip, parent, port string) error {
+	if err := a.engine.Store.SetHostUplink(mac, ip, parent, port); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		if a.lastScan.Hosts[i].IP == ip {
+			a.lastScan.Hosts[i].UplinkParent = strings.TrimSpace(parent)
+			a.lastScan.Hosts[i].UplinkPort = strings.TrimSpace(port)
+		}
+	}
+	a.mu.Unlock()
+	return nil
+}
+
+// DiscoverSwitchTopology walks SNMP Bridge-MIB (MAC->Port) and LLDP-MIB (neighbor uplinks)
+// on the specified switch IP (or automatically across discovered routers/switches/APs when ip is empty).
+// Returns the total number of verified link records collected.
+func (a *App) DiscoverSwitchTopology(ip, community string) (int, error) {
+	comm := strings.TrimSpace(community)
+	if comm == "" {
+		comm = "public"
+	}
+	var targets []string
+	if strings.TrimSpace(ip) != "" {
+		targets = []string{strings.TrimSpace(ip)}
+	} else {
+		a.mu.Lock()
+		for _, h := range a.lastScan.Hosts {
+			dt := strings.ToLower(strings.TrimSpace(h.TypeOverride))
+			if dt == "" {
+				dt = strings.ToLower(strings.TrimSpace(h.DeviceType))
+			}
+			if h.IsGateway || dt == "router" || dt == "switch" || dt == "ap" {
+				targets = append(targets, h.IP)
+			}
+		}
+		a.mu.Unlock()
+	}
+	if len(targets) == 0 {
+		return 0, nil
+	}
+
+	var found []topology.VerifiedLink
+	for _, tip := range targets {
+		ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
+		links, ok, err := snmp.DiscoverSwitchLinks(ctx, tip, comm, 1200*time.Millisecond)
+		cancel()
+		if err != nil || !ok {
+			continue
+		}
+		for _, l := range links.LLDP {
+			lbl := l.LocalPort
+			if l.PortID != "" && l.LocalPort != "" {
+				lbl = fmt.Sprintf("%s → %s", l.LocalPort, l.PortID)
+			} else if l.PortID != "" {
+				lbl = l.PortID
+			}
+			found = append(found, topology.VerifiedLink{
+				ParentIP:  tip,
+				ChildMAC:  l.ChassisID,
+				ChildName: l.SysName,
+				PortLabel: lbl,
+				Source:    "lldp",
+			})
+		}
+		for _, f := range links.FDB {
+			found = append(found, topology.VerifiedLink{
+				ParentIP:  tip,
+				ChildMAC:  f.MAC,
+				PortLabel: f.PortName,
+				Source:    "snmp-fdb",
+			})
+		}
+	}
+
+	if len(found) > 0 {
+		a.mu.Lock()
+		a.verifiedLinks = found
+		a.mu.Unlock()
+	}
+	return len(found), nil
 }
 
 // ExportTopologyJSON prompts for a save path and writes the topology graph as JSON.

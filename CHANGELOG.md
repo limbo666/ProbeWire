@@ -2,6 +2,21 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.1.1] - 2026-12-28
+### Added & Fixed
+- **Automatic Network Switch & Profile Isolation (Prevents Cross-Network Poisoning):** added `reconcileActiveNetwork()` across startup detection, adapter switching, OS network-change hooks, and pre-scan checks. Moving from a saved network (e.g., `Starlink 192.168.1.0/24`) to a different fingerprint (e.g., `192.168.0.0/23` or another named `192.168.1.0/24` site) now immediately clears stale hosts/baseline/SNMP/topology state, switches mismatched saved profiles back to **`Default (Ad-hoc)`** (or the matching saved profile), isolates annotations so saved remarks/colors never leak or overwrite another network, and emits `netfp:switched` with a clear toast.
+- **Persistent Details Pane On/Off Toggle (`InspectorDisabled`):** closing the Host Inspector (`×`) now keeps it closed permanently across row clicks and restarts instead of popping back up on every click. Toggle back anytime via **`Details: Off / On`** beside **`Columns ▾`**, **Options… → General**, or right-click → **`Show Details Pane`**.
+- **Unique semantic badge colors:** **`DUP MAC`** = **Purple**, **`DUP IP`** = **Red**, **`GW`** = **Emerald**, **`SELF`** = **Sky Blue**, **`PRIV`** = **Slate Gray**, **`RULE`** = **Cyan**, **`MUTE`** = **Bronze**, **`GROUP`** = **Indigo**, **`MISS`** = **Deep Orange** (Dark & Light theme tuned across Monitor, Inspector & Topology).
+
+## [1.1.0] - 2026-12-28
+### Added & Improved
+- **Real Connection Discovery & Honest Topology View (`internal/topology`, `internal/snmp`, `internal/store`, GUI & CLI):**
+  - **Honest `LAN Segment (CIDR)` bus & link confidence:** stops falsely hanging devices under an arbitrary switch when physical cabling is unknown — unverified links render as **dashed `logical` lines**, while confirmed links render as **solid labeled lines** (`verified` green = SNMP/LLDP/Wi-Fi BSSID; `pinned` blue = user-documented cabling).
+  - **Live `SELF → Wi-Fi AP BSSID` association:** when connected over Wi-Fi, automatically reads the passive OS Wi-Fi connection (no active scan delay) and links `SELF` to its real AP node labeled with band & channel (e.g. `5 GHz · Ch 36`).
+  - **Pure-Go SNMP `Bridge-MIB` (`dot1dTpFdbPort`) + `LLDP-MIB` (`lldpRemTable`) discovery:** new **`Switch Ports`** button in Topology walks managed switches/routers/APs to map real **MAC → Switch Port** (`ether4`) and **LLDP neighbor uplinks** automatically.
+  - **Manual `Connected To / Port` pinning:** right inside the Topology Node Detail Drawer, pick any parent device (or `LAN Segment (Auto)`) and optional port label (e.g. `Port 7`, `ether3`) — persisted permanently per Network Profile via `SetHostUplink` without overwriting aliases/colors/notes.
+  - **CLI sync:** added `--fdb` & `--lldp` to `probewire-cli snmp`, and `--snmp-switch <IP> [--community public]` to `probewire-cli topology`.
+
 ## [1.0.1] - 2026-12-28
 ### Fixed & Improved
 - **Adaptive Multi-IP Adapter Selection & Supernet Calculation (`internal/netinfo`, `internal/netfp`, `internal/discovery/lan`, GUI & CLI):**

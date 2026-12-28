@@ -85,6 +85,8 @@ type Host struct {
 	TypeOverride string `json:"typeOverride,omitempty"`
 	ObservedName string `json:"observedName,omitempty"`
 	NameSource   string `json:"nameSource,omitempty"` // dns, gw-dns, mdns, netbios, ssdp, wsd, llmnr, remembered
+	UplinkParent string `json:"uplinkParent,omitempty"`
+	UplinkPort   string `json:"uplinkPort,omitempty"`
 }
 
 // HostAnnotation holds user-defined persistent metadata for a device (keyed by MAC or IP).
@@ -96,6 +98,8 @@ type HostAnnotation struct {
 	Color        string    `json:"color"`
 	TypeOverride string    `json:"typeOverride"`
 	ObservedName string    `json:"observedName,omitempty"`
+	UplinkParent string    `json:"uplinkParent,omitempty"`
+	UplinkPort   string    `json:"uplinkPort,omitempty"`
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
@@ -283,6 +287,7 @@ type AppSettings struct {
 	ColumnOrder            []string      `json:"columnOrder,omitempty"`   // Custom Monitor table column order
 	HiddenColumns          []string      `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs
 	HiddenCtxItems         []string          `json:"hiddenCtxItems,omitempty"` // Hidden host right-click menu item IDs
+	InspectorDisabled      bool              `json:"inspectorDisabled,omitempty"` // Keep Details pane closed on row click until re-enabled
 	LastAdapterID          string            `json:"lastAdapterId,omitempty"`  // Remembered "Name|IP" selection
 	AdapterTargets         map[string]string `json:"adapterTargets,omitempty"` // Remembered target specs per "Name|IP"
 	MainWindow             *WindowBounds `json:"mainWindow,omitempty"`    // Remembered main window geometry (multi-monitor safe)

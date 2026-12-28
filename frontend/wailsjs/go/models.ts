@@ -699,6 +699,8 @@ export namespace models {
 	    typeOverride?: string;
 	    observedName?: string;
 	    nameSource?: string;
+	    uplinkParent?: string;
+	    uplinkPort?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Host(source);
@@ -755,6 +757,8 @@ export namespace models {
 	        this.typeOverride = source["typeOverride"];
 	        this.observedName = source["observedName"];
 	        this.nameSource = source["nameSource"];
+	        this.uplinkParent = source["uplinkParent"];
+	        this.uplinkPort = source["uplinkPort"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -784,6 +788,8 @@ export namespace models {
 	    color: string;
 	    typeOverride: string;
 	    observedName?: string;
+	    uplinkParent?: string;
+	    uplinkPort?: string;
 	    // Go type: time
 	    updatedAt: any;
 	
@@ -800,6 +806,8 @@ export namespace models {
 	        this.color = source["color"];
 	        this.typeOverride = source["typeOverride"];
 	        this.observedName = source["observedName"];
+	        this.uplinkParent = source["uplinkParent"];
+	        this.uplinkPort = source["uplinkPort"];
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
 	    }
 	
@@ -1340,7 +1348,9 @@ export namespace topology {
 	    from: string;
 	    to: string;
 	    kind: string;
+	    confidence?: string;
 	    label?: string;
+	    source?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Edge(source);
@@ -1351,7 +1361,9 @@ export namespace topology {
 	        this.from = source["from"];
 	        this.to = source["to"];
 	        this.kind = source["kind"];
+	        this.confidence = source["confidence"];
 	        this.label = source["label"];
+	        this.source = source["source"];
 	    }
 	}
 	export class Node {
@@ -1375,6 +1387,8 @@ export namespace topology {
 	    rttMs?: number;
 	    reliabilityPct?: number;
 	    watchTotal?: number;
+	    uplinkParent?: string;
+	    uplinkPort?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Node(source);
@@ -1402,6 +1416,8 @@ export namespace topology {
 	        this.rttMs = source["rttMs"];
 	        this.reliabilityPct = source["reliabilityPct"];
 	        this.watchTotal = source["watchTotal"];
+	        this.uplinkParent = source["uplinkParent"];
+	        this.uplinkPort = source["uplinkPort"];
 	    }
 	}
 	export class Graph {
@@ -1412,6 +1428,9 @@ export namespace topology {
 	    onlineHosts: number;
 	    infraCount: number;
 	    dupMacCount: number;
+	    verifiedLinks: number;
+	    pinnedLinks: number;
+	    logicalLinks: number;
 	    nodes: Node[];
 	    edges: Edge[];
 	
@@ -1428,6 +1447,9 @@ export namespace topology {
 	        this.onlineHosts = source["onlineHosts"];
 	        this.infraCount = source["infraCount"];
 	        this.dupMacCount = source["dupMacCount"];
+	        this.verifiedLinks = source["verifiedLinks"];
+	        this.pinnedLinks = source["pinnedLinks"];
+	        this.logicalLinks = source["logicalLinks"];
 	        this.nodes = this.convertValues(source["nodes"], Node);
 	        this.edges = this.convertValues(source["edges"], Edge);
 	    }

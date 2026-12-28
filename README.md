@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.1-0e639c" alt="Version 1.0.1" />
+  <img src="https://img.shields.io/badge/version-1.1.1-0e639c" alt="Version 1.1.1" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,14 @@
 
 ---
 
-## Key Features (v1.0.1)
+## Key Features (v1.1.1)
+
+- **Automatic Network Switch & Profile Isolation:** switching from a saved network (e.g., `Starlink`) to a different fingerprint immediately clears stale state, steps mismatched saved profiles back to `Default (Ad-hoc)` (or the matching profile), and isolates annotations to prevent cross-network poisoning.
+- **Persistent Details Pane Toggle (`Details: On / Off`):** closing the Host Inspector (`×`) keeps it closed across row clicks and restarts until re-enabled from the toolbar, **Options… → General**, or right-click menu.
+- **Unique Semantic Badge Colors:** **`DUP MAC`** = **Purple**, **`DUP IP`** = **Red**, **`GW`** = **Emerald**, **`SELF`** = **Sky Blue**, **`PRIV`** = **Slate**, **`RULE`** = **Cyan**, **`MUTE`** = **Bronze**, **`GROUP`** = **Indigo**, **`MISS`** = **Deep Orange**.
+
+- **Real Connection Discovery & Honest Topology** (`internal/topology`, `internal/snmp`):
+  - Separates **verified** solid green links (**SNMP Bridge-MIB** `MAC → Port`, **LLDP-MIB** uplinks, live **Wi-Fi `SELF → BSSID`**), **pinned** solid blue links (user-documented `Connected To / Port` saved per profile), and **logical** dashed lines to a **`LAN Segment (CIDR)`** bus.
 
 - **Adaptive Multi-IP Adapter & Supernet Selection** (`internal/netinfo`, **`Subnets`** popover, CLI `adapters`):
   - Unique `Name|IP` selector entries with accurate CIDR/range calculation for supernets (e.g. `/23` → `192.168.0.1–192.168.1.254`), metric-sorted subnet gateway matching, automatic target/fingerprint switching, and per-IP memory across restarts.
@@ -119,9 +126,9 @@
 ## Quick Start
 
 ### Option 1: Download Prebuilt Windows Portable ZIP
-Grab **`probewire-v1.0.1-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
+Grab **`probewire-v1.1.1-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
 
-> *Verify checksum:* `Get-FileHash .\probewire-v1.0.1-windows-amd64.zip -Algorithm SHA256`  
+> *Verify checksum:* `Get-FileHash .\probewire-v1.1.1-windows-amd64.zip -Algorithm SHA256`  
 > *Note:* Unsigned open-source builds may show a one-time Windows SmartScreen prompt on first launch (click **More info → Run anyway**), or build directly from source below.
 
 ### Option 2: Build from Source (Windows)
@@ -286,6 +293,8 @@ ProbeWire/
 - **v0.9.1** — **Zero-Driver Device Name Discovery Pack** (Direct Gateway DNS `PTR`, expanded mDNS for phones/TVs/UPS, WS-Discovery ONVIF, LLMNR fallback, sticky observed-name memory)
 - **v1.0.0** — **Universal Read-Only SNMP v1/v2c Inventory** (`internal/snmp`, *show only if applicable* Inspector tab & context action, **Tools → SNMP Query**, CLI `snmp`) + customizable Right-Click Menu Items
 - **v1.0.1** — **Adaptive Multi-IP Adapter & Supernet Selection** (unique `Name|IP` selector, `/23` & supernet range accuracy, metric-sorted subnet gateway matching, per-IP target memory & **`Subnets`** popover)
+- **v1.1.0** — **Real Connection Discovery & Honest Topology** (honest **`LAN Segment`** bus, solid verified/pinned vs. dashed logical links, live **`SELF → Wi-Fi AP BSSID`**, pure-Go **SNMP `Bridge-MIB` + `LLDP-MIB`** port discovery, manual **`Connected To / Port`** pinning)
+- **v1.1.1** — **Network Auto-Switch Isolation Fix**, **Persistent Details Pane On/Off Toggle**, & **Unique Semantic Badge Colors** (`DUP MAC` purple, `DUP IP` red, etc.)
 
 ---
 

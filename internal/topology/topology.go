@@ -11,7 +11,7 @@ import (
 	"github.com/probewire/probewire/internal/models"
 )
 
-// Node represents one vertex in ProbeWire's logical network topology graph.
+// Node represents one vertex in ProbeWire's honest network topology graph.
 type Node struct {
 	ID             string  `json:"id"`
 	IP             string  `json:"ip,omitempty"`
@@ -19,8 +19,8 @@ type Node struct {
 	Label          string  `json:"label"`
 	Hostname       string  `json:"hostname,omitempty"`
 	Vendor         string  `json:"vendor,omitempty"`
-	DeviceType     string  `json:"deviceType"` // wan | router | switch | ap | server | nas | vm | printer | pc | camera | iot | media | mobile | unknown
-	Tier           int     `json:"tier"`       // 0=WAN, 1=Gateway, 2=Core Infra, 3=Servers/NAS/Printers, 4=Endpoints/IoT
+	DeviceType     string  `json:"deviceType"` // wan | router | switch | ap | segment | server | nas | vm | printer | pc | camera | iot | media | mobile | unknown
+	Tier           int     `json:"tier"`       // 0=WAN, 1=Gateway, 2=LAN Segment / Verified Infra, 3=Servers/NAS/Printers, 4=Endpoints/IoT
 	MonitorState   string  `json:"monitorState,omitempty"`
 	Color          string  `json:"color,omitempty"`
 	Online         bool    `json:"online"`
@@ -33,17 +33,53 @@ type Node struct {
 	RTTMs          float64 `json:"rttMs,omitempty"`
 	ReliabilityPct float64 `json:"reliabilityPct,omitempty"`
 	WatchTotal     int     `json:"watchTotal,omitempty"`
+	UplinkParent   string  `json:"uplinkParent,omitempty"`
+	UplinkPort     string  `json:"uplinkPort,omitempty"`
 }
 
-// Edge represents a logical parent-to-child or shared-MAC relationship.
+// Edge represents a relationship between two nodes with explicit confidence.
+// Confidence:
+//   - "verified": confirmed by SNMP Bridge-MIB, LLDP-MIB, or live Wi-Fi AP BSSID association
+//   - "pinned":   manually documented by the user (saved per network profile)
+//   - "logical":  inferred subnet membership (unknown physical switch port)
 type Edge struct {
-	From  string `json:"from"`
-	To    string `json:"to"`
-	Kind  string `json:"kind"` // uplink | infra | lan | dup-mac
-	Label string `json:"label,omitempty"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	Kind       string `json:"kind"`                 // uplink | infra | lan | wifi | dup-mac
+	Confidence string `json:"confidence,omitempty"` // verified | pinned | logical
+	Label      string `json:"label,omitempty"`
+	Source     string `json:"source,omitempty"` // snmp-fdb | lldp | wifi-bssid | user | subnet
 }
 
-// Graph is the full logical topology snapshot returned to GUI & CLI.
+// WiFiLink carries live OS-reported Wi-Fi association metadata for SELF.
+type WiFiLink struct {
+	SSID    string `json:"ssid,omitempty"`
+	BSSID   string `json:"bssid,omitempty"`
+	Band    string `json:"band,omitempty"`
+	Channel int    `json:"channel,omitempty"`
+	Vendor  string `json:"vendor,omitempty"`
+}
+
+// VerifiedLink describes one confirmed parent->child link from SNMP Bridge-MIB or LLDP-MIB.
+type VerifiedLink struct {
+	ParentIP  string `json:"parentIp"`
+	ChildMAC  string `json:"childMac,omitempty"`
+	ChildIP   string `json:"childIp,omitempty"`
+	ChildName string `json:"childName,omitempty"`
+	PortLabel string `json:"portLabel,omitempty"`
+	Source    string `json:"source"` // snmp-fdb | lldp
+}
+
+// BuildOptions provides optional real Layer-2/Wi-Fi evidence for realistic topology mapping.
+type BuildOptions struct {
+	GatewayIP     string
+	CIDR          string
+	Label         string
+	WiFi          *WiFiLink
+	VerifiedLinks []VerifiedLink
+}
+
+// Graph is the full topology snapshot returned to GUI & CLI.
 type Graph struct {
 	Label         string `json:"label,omitempty"`
 	CIDR          string `json:"cidr,omitempty"`
@@ -52,17 +88,27 @@ type Graph struct {
 	OnlineHosts   int    `json:"onlineHosts"`
 	InfraCount    int    `json:"infraCount"`
 	DupMACCount   int    `json:"dupMacCount"`
+	VerifiedLinks int    `json:"verifiedLinks"`
+	PinnedLinks   int    `json:"pinnedLinks"`
+	LogicalLinks  int    `json:"logicalLinks"`
 	Nodes         []Node `json:"nodes"`
 	Edges         []Edge `json:"edges"`
 }
 
-// Build constructs a deterministic, logical Gateway -> Infra -> Servers -> Endpoints topology.
-// Unmanaged L2 switches do not expose LLDP/SNMP cabling, so child placement is strictly logical.
+// Build constructs an honest topology without extra L2 evidence.
 func Build(hosts []models.Host, gatewayIP, cidr, label string) Graph {
+	return BuildWithOptions(hosts, BuildOptions{GatewayIP: gatewayIP, CIDR: cidr, Label: label})
+}
+
+// BuildWithOptions constructs an honest, deterministic topology:
+//   - User-pinned uplinks ("pinned") take highest priority
+//   - SNMP Bridge-MIB / LLDP / live Wi-Fi BSSID links ("verified") connect directly to real parents with port labels
+//   - Unknown physical attachments connect via dashed "logical" lines to a LAN Segment (CIDR) bus
+func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 	g := Graph{
-		Label:     strings.TrimSpace(label),
-		CIDR:      strings.TrimSpace(cidr),
-		GatewayIP: strings.TrimSpace(gatewayIP),
+		Label:     strings.TrimSpace(opts.Label),
+		CIDR:      strings.TrimSpace(opts.CIDR),
+		GatewayIP: strings.TrimSpace(opts.GatewayIP),
 		Nodes:     []Node{},
 		Edges:     []Edge{},
 	}
@@ -72,29 +118,27 @@ func Build(hosts []models.Host, gatewayIP, cidr, label string) Graph {
 		return compareIP(sorted[i].IP, sorted[j].IP) < 0
 	})
 
-	// Count MAC occurrences so duplicate-MAC hints are accurate even for raw JSON snapshots.
 	macCounts := map[string]int{}
 	for _, h := range sorted {
-		m := strings.ToUpper(strings.TrimSpace(h.MAC))
-		if m != "" {
+		if m := normMAC(h.MAC); m != "" {
 			macCounts[m]++
 		}
 	}
 
 	var gwNode *Node
-	tier2 := []Node{}
-	tier3 := []Node{}
-	tier4 := []Node{}
+	byID := map[string]Node{}
+	idByIP := map[string]string{}
+	idByMAC := map[string]string{}
+	idByName := map[string]string{}
+	var allHosts []Node
 
 	for _, h := range sorted {
 		g.TotalHosts++
 		if h.Online {
 			g.OnlineHosts++
 		}
-		dup := h.DuplicateMAC
-		if m := strings.ToUpper(strings.TrimSpace(h.MAC)); m != "" && macCounts[m] > 1 {
-			dup = true
-		}
+		m := normMAC(h.MAC)
+		dup := h.DuplicateMAC || (m != "" && macCounts[m] > 1)
 		if dup {
 			g.DupMACCount++
 		}
@@ -118,26 +162,38 @@ func Build(hosts []models.Host, gatewayIP, cidr, label string) Graph {
 			RTTMs:          h.RTTMs,
 			ReliabilityPct: h.ReliabilityPct,
 			WatchTotal:     h.WatchTotal,
+			UplinkParent:   strings.TrimSpace(h.UplinkParent),
+			UplinkPort:     strings.TrimSpace(h.UplinkPort),
 		}
 		if n.IsGateway && gwNode == nil {
 			n.Tier = 1
-			n.IsGateway = true
 			cp := n
 			gwNode = &cp
 			g.GatewayIP = h.IP
-			continue
+		} else {
+			switch tierForType(dt) {
+			case 2:
+				n.Tier = 2
+				g.InfraCount++
+			case 3:
+				n.Tier = 3
+			default:
+				n.Tier = 4
+			}
+			allHosts = append(allHosts, n)
 		}
-		switch tierForType(dt) {
-		case 2:
-			n.Tier = 2
-			tier2 = append(tier2, n)
-			g.InfraCount++
-		case 3:
-			n.Tier = 3
-			tier3 = append(tier3, n)
-		default:
-			n.Tier = 4
-			tier4 = append(tier4, n)
+		byID[n.ID] = n
+		if n.IP != "" {
+			idByIP[n.IP] = n.ID
+		}
+		if m != "" && macCounts[m] == 1 {
+			idByMAC[m] = n.ID
+		}
+		if n.Label != "" {
+			idByName[strings.ToLower(n.Label)] = n.ID
+		}
+		if n.Hostname != "" {
+			idByName[strings.ToLower(n.Hostname)] = n.ID
 		}
 	}
 
@@ -156,6 +212,36 @@ func Build(hosts []models.Host, gatewayIP, cidr, label string) Graph {
 			IsGateway:  true,
 			Synthetic:  true,
 		}
+		byID[gwNode.ID] = *gwNode
+		if gwNode.IP != "" {
+			idByIP[gwNode.IP] = gwNode.ID
+		}
+	}
+
+	// Build verified-link lookup table keyed by child node ID.
+	verifiedByChild := map[string]VerifiedLink{}
+	for _, vl := range opts.VerifiedLinks {
+		parentID := idByIP[strings.TrimSpace(vl.ParentIP)]
+		if parentID == "" {
+			continue
+		}
+		childID := ""
+		if vl.ChildIP != "" {
+			childID = idByIP[strings.TrimSpace(vl.ChildIP)]
+		}
+		if childID == "" && vl.ChildMAC != "" {
+			childID = idByMAC[normMAC(vl.ChildMAC)]
+		}
+		if childID == "" && vl.ChildName != "" {
+			childID = idByName[strings.ToLower(strings.TrimSpace(vl.ChildName))]
+		}
+		if childID == "" || childID == parentID {
+			continue
+		}
+		// Prefer LLDP over generic FDB if both exist for an infra device.
+		if prev, exists := verifiedByChild[childID]; !exists || (vl.Source == "lldp" && prev.Source != "lldp") {
+			verifiedByChild[childID] = vl
+		}
 	}
 
 	// Tier 0: WAN / Internet anchor
@@ -170,60 +256,233 @@ func Build(hosts []models.Host, gatewayIP, cidr, label string) Graph {
 		}
 		g.Nodes = append(g.Nodes, wan)
 		g.Nodes = append(g.Nodes, *gwNode)
-		g.Edges = append(g.Edges, Edge{From: wan.ID, To: gwNode.ID, Kind: "uplink", Label: "WAN"})
+		g.Edges = append(g.Edges, Edge{
+			From:       wan.ID,
+			To:         gwNode.ID,
+			Kind:       "uplink",
+			Confidence: "logical",
+			Label:      "WAN",
+			Source:     "subnet",
+		})
 	}
 
-	parentID := ""
-	if gwNode != nil {
-		parentID = gwNode.ID
+	// Optional honest Wi-Fi AP node for SELF when connected wirelessly and BSSID isn't already a scanned node.
+	var wifiAPID string
+	var wifiLinkLabel string
+	if opts.WiFi != nil && (opts.WiFi.BSSID != "" || opts.WiFi.SSID != "") {
+		bssidNorm := normMAC(opts.WiFi.BSSID)
+		wifiLinkLabel = strings.TrimSpace(opts.WiFi.Band)
+		if opts.WiFi.Channel > 0 {
+			if wifiLinkLabel != "" {
+				wifiLinkLabel = fmt.Sprintf("%s · Ch %d", wifiLinkLabel, opts.WiFi.Channel)
+			} else {
+				wifiLinkLabel = fmt.Sprintf("Ch %d", opts.WiFi.Channel)
+			}
+		}
+		if wifiLinkLabel == "" {
+			wifiLinkLabel = "Wi-Fi"
+		}
+		if id, ok := idByMAC[bssidNorm]; ok {
+			wifiAPID = id
+		} else {
+			apLabel := "Wi-Fi AP"
+			if opts.WiFi.SSID != "" {
+				apLabel = opts.WiFi.SSID
+			}
+			apNode := Node{
+				ID:         "wifi-ap:" + bssidNorm,
+				MAC:        opts.WiFi.BSSID,
+				Label:      apLabel,
+				Vendor:     opts.WiFi.Vendor,
+				DeviceType: "ap",
+				Tier:       2,
+				Online:     true,
+				Synthetic:  true,
+			}
+			if apNode.ID == "wifi-ap:" {
+				apNode.ID = "wifi-ap:active"
+			}
+			g.Nodes = append(g.Nodes, apNode)
+			wifiAPID = apNode.ID
+			byID[apNode.ID] = apNode
+			if gwNode != nil {
+				g.Edges = append(g.Edges, Edge{
+					From:       gwNode.ID,
+					To:         apNode.ID,
+					Kind:       "infra",
+					Confidence: "logical",
+					Source:     "subnet",
+				})
+				g.LogicalLinks++
+			}
+		}
 	}
 
-	// Tier 2: Core infra (routers, switches, APs) connect directly to Gateway.
-	for _, n := range tier2 {
+	// Create honest LAN Segment bus only if any host lacks a verified/pinned parent.
+	segID := ""
+	needSegment := false
+	for _, n := range allHosts {
+		if n.UplinkParent != "" {
+			continue
+		}
+		if _, ok := verifiedByChild[n.ID]; ok {
+			continue
+		}
+		if n.IsSelf && wifiAPID != "" {
+			continue
+		}
+		needSegment = true
+		break
+	}
+	if needSegment && gwNode != nil {
+		segLabel := "LAN Segment"
+		if g.CIDR != "" {
+			segLabel = "LAN " + g.CIDR
+		}
+		segNode := Node{
+			ID:         "lan-segment",
+			Label:      segLabel,
+			DeviceType: "segment",
+			Tier:       2,
+			Online:     g.OnlineHosts > 0,
+			Synthetic:  true,
+		}
+		segID = segNode.ID
+		g.Nodes = append(g.Nodes, segNode)
+		g.Edges = append(g.Edges, Edge{
+			From:       gwNode.ID,
+			To:         segID,
+			Kind:       "infra",
+			Confidence: "logical",
+			Label:      "L2",
+			Source:     "subnet",
+		})
+	}
+
+	// Append all non-gateway hosts & resolve honest parent edges.
+	resolveParentRef := func(ref string) string {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			return ""
+		}
+		if _, ok := byID[ref]; ok {
+			return ref
+		}
+		if id := idByIP[ref]; id != "" {
+			return id
+		}
+		if id := idByMAC[normMAC(ref)]; id != "" {
+			return id
+		}
+		if id := idByName[strings.ToLower(ref)]; id != "" {
+			return id
+		}
+		return ""
+	}
+
+	for _, n := range allHosts {
 		g.Nodes = append(g.Nodes, n)
+
+		// 1. User-pinned parent/port (highest priority, explicitly documented by user)
+		if n.UplinkParent != "" {
+			if pid := resolveParentRef(n.UplinkParent); pid != "" && pid != n.ID {
+				g.Edges = append(g.Edges, Edge{
+					From:       pid,
+					To:         n.ID,
+					Kind:       "infra",
+					Confidence: "pinned",
+					Label:      firstNonEmpty(n.UplinkPort, "Pinned"),
+					Source:     "user",
+				})
+				g.PinnedLinks++
+				continue
+			}
+		}
+
+		// 2. Verified SNMP Bridge-MIB / LLDP link
+		if vl, ok := verifiedByChild[n.ID]; ok {
+			if pid := idByIP[strings.TrimSpace(vl.ParentIP)]; pid != "" && pid != n.ID {
+				g.Edges = append(g.Edges, Edge{
+					From:       pid,
+					To:         n.ID,
+					Kind:       "infra",
+					Confidence: "verified",
+					Label:      firstNonEmpty(vl.PortLabel, strings.ToUpper(vl.Source)),
+					Source:     vl.Source,
+				})
+				g.VerifiedLinks++
+				continue
+			}
+		}
+
+		// 3. Verified live Wi-Fi AP BSSID link for this PC (SELF)
+		if n.IsSelf && wifiAPID != "" && wifiAPID != n.ID {
+			g.Edges = append(g.Edges, Edge{
+				From:       wifiAPID,
+				To:         n.ID,
+				Kind:       "wifi",
+				Confidence: "verified",
+				Label:      wifiLinkLabel,
+				Source:     "wifi-bssid",
+			})
+			g.VerifiedLinks++
+			continue
+		}
+
+		// 4. Honest fallback: logical LAN segment (unknown physical switch port)
+		parentID := segID
+		if parentID == "" && gwNode != nil {
+			parentID = gwNode.ID
+		}
 		if parentID != "" {
-			g.Edges = append(g.Edges, Edge{From: parentID, To: n.ID, Kind: "infra"})
+			g.Edges = append(g.Edges, Edge{
+				From:       parentID,
+				To:         n.ID,
+				Kind:       "lan",
+				Confidence: "logical",
+				Source:     "subnet",
+			})
+			g.LogicalLinks++
 		}
 	}
 
-	// Choose logical anchor for Tier 3/4 when there is a single switch/router/AP infra node;
-	// otherwise attach directly to Gateway so we never invent false physical switch links.
-	lanParentID := parentID
-	if len(tier2) == 1 && (tier2[0].DeviceType == "switch" || tier2[0].DeviceType == "router" || tier2[0].DeviceType == "ap") {
-		lanParentID = tier2[0].ID
-	}
-
-	for _, n := range tier3 {
-		g.Nodes = append(g.Nodes, n)
-		if lanParentID != "" {
-			g.Edges = append(g.Edges, Edge{From: lanParentID, To: n.ID, Kind: "lan"})
-		}
-	}
-	for _, n := range tier4 {
-		g.Nodes = append(g.Nodes, n)
-		if lanParentID != "" {
-			g.Edges = append(g.Edges, Edge{From: lanParentID, To: n.ID, Kind: "lan"})
-		}
-	}
-
-	// Add subtle duplicate-MAC association edges between first and subsequent hosts sharing a MAC.
+	// Duplicate-MAC dotted cross-links
 	seenByMAC := map[string]string{}
 	for _, n := range g.Nodes {
 		if n.Synthetic {
 			continue
 		}
-		m := strings.ToUpper(strings.TrimSpace(n.MAC))
+		m := normMAC(n.MAC)
 		if m == "" || macCounts[m] <= 1 {
 			continue
 		}
 		if firstID, ok := seenByMAC[m]; ok {
-			g.Edges = append(g.Edges, Edge{From: firstID, To: n.ID, Kind: "dup-mac", Label: "DUP MAC"})
+			g.Edges = append(g.Edges, Edge{
+				From:       firstID,
+				To:         n.ID,
+				Kind:       "dup-mac",
+				Confidence: "verified",
+				Label:      "DUP MAC",
+			})
 		} else {
 			seenByMAC[m] = n.ID
 		}
 	}
 
 	return g
+}
+
+func normMAC(m string) string {
+	return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(m), "-", ":"))
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func effectiveType(h models.Host) string {
@@ -284,7 +543,7 @@ func nodeIDForHost(h models.Host) string {
 	if s := strings.TrimSpace(h.IP); s != "" {
 		return "ip:" + s
 	}
-	if s := strings.ToUpper(strings.TrimSpace(h.MAC)); s != "" {
+	if s := normMAC(h.MAC); s != "" {
 		return "mac:" + s
 	}
 	return "host:" + displayLabel(h)
@@ -304,7 +563,7 @@ func (g Graph) ToJSON() ([]byte, error) {
 	return json.MarshalIndent(g, "", "  ")
 }
 
-// ToDOT renders the topology graph as Graphviz DOT markup.
+// ToDOT renders the topology graph as Graphviz DOT markup with solid vs. dashed confidence styling.
 func (g Graph) ToDOT() string {
 	var b strings.Builder
 	b.WriteString("digraph ProbeWire {\n")
@@ -321,7 +580,7 @@ func (g Graph) ToDOT() string {
 		if n.IP != "" && n.IP != n.Label {
 			lbl = fmt.Sprintf("%s\\n%s", n.Label, n.IP)
 		}
-		if n.DeviceType != "" && n.DeviceType != "wan" {
+		if n.DeviceType != "" && n.DeviceType != "wan" && n.DeviceType != "segment" {
 			lbl = fmt.Sprintf("%s\\n[%s]", lbl, n.DeviceType)
 		}
 		color := "#3f3f46"
@@ -343,15 +602,17 @@ func (g Graph) ToDOT() string {
 	}
 	b.WriteString("\n")
 	for _, e := range g.Edges {
-		style := "solid"
+		style := "dashed"
 		color := "#52525b"
-		switch e.Kind {
-		case "uplink":
-			style = "dashed"
-			color = "#3b82f6"
-		case "dup-mac":
-			style = "dotted"
-			color = "#d29922"
+		switch {
+		case e.Kind == "dup-mac":
+			style, color = "dotted", "#d29922"
+		case e.Confidence == "verified":
+			style, color = "solid", "#2ea043"
+		case e.Confidence == "pinned":
+			style, color = "solid", "#3b82f6"
+		case e.Kind == "uplink":
+			style, color = "dashed", "#3b82f6"
 		}
 		if e.Label != "" {
 			fmt.Fprintf(&b, "  %q -> %q [style=%s, color=%q, label=%q, fontcolor=%q, fontsize=8];\n", e.From, e.To, style, color, e.Label, color)
@@ -363,18 +624,18 @@ func (g Graph) ToDOT() string {
 	return b.String()
 }
 
-// ToASCII renders a compact human-readable tree for the CLI.
+// ToASCII renders a compact human-readable tree distinguishing verified/pinned vs. logical links.
 func (g Graph) ToASCII() string {
 	var buf bytes.Buffer
 	title := g.Label
 	if title == "" {
-		title = "ProbeWire Logical Topology"
+		title = "ProbeWire Topology"
 	}
 	fmt.Fprintf(&buf, "%s", title)
 	if g.CIDR != "" {
 		fmt.Fprintf(&buf, " (%s)", g.CIDR)
 	}
-	fmt.Fprintf(&buf, " — %d hosts (%d online, %d infra", g.TotalHosts, g.OnlineHosts, g.InfraCount)
+	fmt.Fprintf(&buf, " — %d hosts (%d online, %d verified, %d pinned, %d logical", g.TotalHosts, g.OnlineHosts, g.VerifiedLinks, g.PinnedLinks, g.LogicalLinks)
 	if g.DupMACCount > 0 {
 		fmt.Fprintf(&buf, ", %d dup-MAC", g.DupMACCount)
 	}
@@ -384,18 +645,18 @@ func (g Graph) ToASCII() string {
 	for _, n := range g.Nodes {
 		nodeByID[n.ID] = n
 	}
-	children := map[string][]string{}
+	children := map[string][]Edge{}
 	hasParent := map[string]bool{}
 	for _, e := range g.Edges {
 		if e.Kind == "dup-mac" {
 			continue
 		}
-		children[e.From] = append(children[e.From], e.To)
+		children[e.From] = append(children[e.From], e)
 		hasParent[e.To] = true
 	}
 
-	var walk func(id, prefix string, isLast, isRoot bool)
-	walk = func(id, prefix string, isLast, isRoot bool) {
+	var walk func(id, prefix string, isLast, isRoot bool, via *Edge)
+	walk = func(id, prefix string, isLast, isRoot bool, via *Edge) {
 		n, ok := nodeByID[id]
 		if !ok {
 			return
@@ -430,27 +691,28 @@ func (g Graph) ToASCII() string {
 		if n.IP != "" && n.IP != n.Label {
 			line = fmt.Sprintf("%s (%s)", n.Label, n.IP)
 		}
-		if n.DeviceType != "" && n.DeviceType != "wan" {
+		if n.DeviceType != "" && n.DeviceType != "wan" && n.DeviceType != "segment" {
 			line = fmt.Sprintf("%s [%s]", line, n.DeviceType)
+		}
+		if via != nil && via.Label != "" && (via.Confidence == "verified" || via.Confidence == "pinned") {
+			line = fmt.Sprintf("[%s:%s] %s", via.Confidence, via.Label, line)
 		}
 		if len(tags) > 0 {
 			line = fmt.Sprintf("%s {%s}", line, strings.Join(tags, ","))
 		}
 		fmt.Fprintf(&buf, "%s%s%s\n", prefix, connector, line)
 		kids := children[id]
-		for i, cid := range kids {
-			walk(cid, nextPrefix, i == len(kids)-1, false)
+		for i, edge := range kids {
+			walk(edge.To, nextPrefix, i == len(kids)-1, false, &edge)
 		}
 	}
 
-	roots := 0
 	for _, n := range g.Nodes {
 		if !hasParent[n.ID] {
-			walk(n.ID, "", true, true)
-			roots++
+			walk(n.ID, "", true, true, nil)
 		}
 	}
-	if roots == 0 && len(g.Nodes) == 0 {
+	if len(g.Nodes) == 0 {
 		buf.WriteString("(no hosts in snapshot)\n")
 	}
 	return buf.String()

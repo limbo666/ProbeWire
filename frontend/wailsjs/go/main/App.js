@@ -66,6 +66,10 @@ export function DetectCurrentFingerprint(arg1) {
   return window['go']['main']['App']['DetectCurrentFingerprint'](arg1);
 }
 
+export function DiscoverSwitchTopology(arg1, arg2) {
+  return window['go']['main']['App']['DiscoverSwitchTopology'](arg1, arg2);
+}
+
 export function ExportBackup() {
   return window['go']['main']['App']['ExportBackup']();
 }
@@ -300,6 +304,10 @@ export function SetFingerprintAutoMatch(arg1) {
 
 export function SetFingerprintKeep(arg1, arg2) {
   return window['go']['main']['App']['SetFingerprintKeep'](arg1, arg2);
+}
+
+export function SetHostUplink(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SetHostUplink'](arg1, arg2, arg3, arg4);
 }
 
 export function ShowAndFocus() {

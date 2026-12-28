@@ -175,12 +175,17 @@ Switch to **Topology** to inspect discovered devices as an interactive pure-SVG 
 - **Inspect & Act:** click any node to open the detail drawer (**Web**, **Diag**, **Edit**, **Conflict**, **Monitor**); double-click any host node to open its web admin interface directly.
 - **Export:** save the map as **SVG**, **Graphviz DOT (`.dot`)**, or **JSON**.
 
-> *Note:* Unmanaged Layer-2 switches do not report LLDP/SNMP cabling, so links represent logical tiers. Universal **SNMP v1/v2c** switch/port inventory arrives in `v1.0.0`.
+- **Honest Link Semantics:**
+  - **Solid green line + pill (`Verified`):** confirmed by **SNMP Bridge-MIB** (`MAC → Port`), **LLDP-MIB** neighbor uplinks, or live **Wi-Fi `SELF → AP BSSID`** association.
+  - **Solid blue line + pill (`Pinned`):** manually documented cabling via **Connected To / Port Label** in the Node Detail Drawer (saved permanently per Network Profile).
+  - **Dashed muted line (`Logical`):** physical switch port is unknown — connected cleanly to the **`LAN Segment (CIDR)`** bus instead of guessing.
+- **Discover Switch Ports:** click **Switch Ports** in the Topology toolbar to walk managed switches/routers/APs using read-only SNMP `Bridge-MIB` + `LLDP-MIB` automatically.
 
 CLI equivalent:
 
 ```powershell
-.\dist\probewire-cli.exe topology --from scan.json
+.\dist\probewire-cli.exe topology --from scan.json --snmp-switch 192.168.10.2 --community public
+.\dist\probewire-cli.exe snmp 192.168.10.2 --community public --interfaces --fdb --lldp
 .\dist\probewire-cli.exe topology --from scan.json --format dot --out lan.dot
 .\dist\probewire-cli.exe topology --profile quick --format json --out lan-map.json
 ```
@@ -227,7 +232,7 @@ CLI equivalent:
 
 ## Program Options (`Ctrl+,`)
 
-- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color, **When Closing Window (`×`)** (*Ask every time*, *Minimize to System Tray*, or *Exit ProbeWire*), **Start with Windows silently in System Tray (`--tray`)**, and **Automatic Scanning**:
+- **General:** Neutral Dark / Neutral Light theme, Compact / Standard row density, default scan profile, default Group by Color, **Open Details pane automatically when clicking a host row** *(also controlled live by the **`Details: On / Off`** button beside **`Columns ▾`** — clicking **`×`** keeps it closed permanently until re-enabled)*, **When Closing Window (`×`)** (*Ask every time*, *Minimize to System Tray*, or *Exit ProbeWire*), **Start with Windows silently in System Tray (`--tray`)**, and **Automatic Scanning**:
   - **Scan automatically when ProbeWire starts or switches networks** — triggers a fresh scan on launch and whenever **Background Guard** detects a switch to another network fingerprint.
   - **Only scan saved or named networks** *(indented sub-option, checked by default)* — skips unknown Wi-Fi such as cafes or hotels; disabled when the main toggle is off.
   *(The tray menu also includes quick toggles for **Actions Enabled**, **Corner Popups**, **Alert Sound**, **Snooze Alerts (1 hour)**, and **Exit ProbeWire**; double-click any Corner Popup to focus ProbeWire.)*

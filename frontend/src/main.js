@@ -322,6 +322,7 @@ function readSettingsFromOptionsUI() {
     density: el('setDensity').value,
     defaultProfile: el('setDefaultProfile').value,
     groupByColor: el('setGroupByColor').checked,
+    inspectorDisabled: el('setInspectorAuto') ? !el('setInspectorAuto').checked : !!state.settings?.inspectorDisabled,
     scanOnStartup: !!el('setScanOnStartup')?.checked,
     scanOnStartupKnownOnly: el('setScanStartupKnown') ? !!el('setScanStartupKnown').checked : true,
     hiddenCtxItems: readHiddenCtxPrefs(),
@@ -339,6 +340,8 @@ function applySettingsToOptionsUI(s) {
   applyTheme(s.theme, s.density);
   el('setDefaultProfile').value = s.defaultProfile || 'standard';
   el('setGroupByColor').checked = !!s.groupByColor;
+  if (el('setInspectorAuto')) el('setInspectorAuto').checked = !s.inspectorDisabled;
+  syncInspectorToggleBtn();
   if (el('setScanOnStartup')) el('setScanOnStartup').checked = !!s.scanOnStartup;
   if (el('setScanStartupKnown')) el('setScanStartupKnown').checked = s.scanOnStartupKnownOnly !== false;
   syncAutoScanSubOption();
@@ -1642,17 +1645,19 @@ function renderTable() {
     const mState = h.monitorState || '';
     const rowCls = h.probing ? 'row-probing' : (mState === 'new' ? 'row-new' : mState === 'changed' ? 'row-changed' : mState === 'missing' ? 'row-missing' : mState === 'offline' ? 'row-offline' : '');
     const swCls = h.color ? `c-tag-${h.color}` : 'c-tag-none';
+    const isDupIP = /(ip conflict|conflict:\s*\d)/i.test(h.lastChange || '');
     const ipTags = [];
-    if (h.isSelf) ipTags.push('<span class="tag">SELF</span>');
-    if (h.isGateway) ipTags.push('<span class="tag tag-ok">GW</span>');
+    if (h.isSelf) ipTags.push('<span class="tag tag-self" title="This PC">SELF</span>');
+    if (h.isGateway) ipTags.push('<span class="tag tag-gw" title="Default Gateway">GW</span>');
+    if (isDupIP) ipTags.push('<span class="tag tag-dup-ip" title="IP conflict detected (multiple MACs on this IP)">DUP IP</span>');
     const macTags = [];
-    if (h.randomizedMac) macTags.push('<span class="tag tag-muted">PRIV</span>');
-    if (h.duplicateMac) macTags.push('<span class="tag tag-warn">DUP</span>');
-    const grpTag = h.group ? `<span class="tag">${esc(h.group.toUpperCase())}</span>` : '';
+    if (h.randomizedMac) macTags.push('<span class="tag tag-priv" title="Randomized / Locally Administered MAC">PRIV</span>');
+    if (h.duplicateMac) macTags.push('<span class="tag tag-dup-mac" title="Shared / Duplicate MAC across multiple IPs">DUP MAC</span>');
+    const grpTag = h.group ? `<span class="tag tag-group">${esc(h.group.toUpperCase())}</span>` : '';
     const hRule = getHostRule(h);
     const ruleTag = hRule
-      ? `<span class="tag ${hRule.mode === 'mute' ? 'tag-muted' : 'tag-ok'}" title="Per-host action rule: ${hRule.mode}">${hRule.mode === 'mute' ? 'MUTE' : 'RULE'}</span>`
-      : (isHostActionMuted(h) ? '<span class="tag tag-muted" title="Actions muted in Ignore Hosts">MUTE</span>' : '');
+      ? `<span class="tag ${hRule.mode === 'mute' ? 'tag-mute' : 'tag-rule'}" title="Per-host action rule: ${hRule.mode}">${hRule.mode === 'mute' ? 'MUTE' : 'RULE'}</span>`
+      : (isHostActionMuted(h) ? '<span class="tag tag-mute" title="Actions muted in Ignore Hosts">MUTE</span>' : '');
     const rawName = displayName(h);
     const nameCell = rawName ? `${esc(rawName)}${grpTag}${ruleTag}` : (h.probing ? '<span class="probing-tag">probing…</span>' : (ruleTag || '—'));
     const ports = (h.openPorts || []).join(', ') || (h.probing ? '…' : '—');
@@ -1749,10 +1754,35 @@ function renderTable() {
 
 function kvRow(label, val, mono = false) { return `<tr><th>${esc(label)}</th><td class="${mono ? 'mono' : ''}">${val}</td></tr>`; }
 
+function syncInspectorToggleBtn() {
+  const btn = el('toggleInspectorBtn');
+  if (!btn) return;
+  const enabled = !state.settings?.inspectorDisabled;
+  btn.classList.toggle('is-on', enabled);
+  btn.textContent = enabled ? 'Details: On' : 'Details: Off';
+  btn.title = enabled
+    ? 'Details pane opens automatically when clicking a row. Click to turn off permanently.'
+    : 'Details pane is turned off (stays closed on row click). Click to re-enable.';
+}
+
+async function setInspectorEnabled(enabled, openNow = false) {
+  state.settings.inspectorDisabled = !enabled;
+  if (el('setInspectorAuto')) el('setInspectorAuto').checked = enabled;
+  syncInspectorToggleBtn();
+  if (!enabled) {
+    el('inspector')?.classList.add('hidden');
+  } else if (openNow && state.selectedIP && state.hosts.has(state.selectedIP)) {
+    renderInspector();
+  }
+  try {
+    await getApp()?.SaveSettings(state.settings);
+  } catch {}
+}
+
 function renderInspector() {
   const pane = el('inspector');
   const h = state.selectedIP ? state.hosts.get(state.selectedIP) : null;
-  if (!h) { pane.classList.add('hidden'); return; }
+  if (!h || state.settings?.inspectorDisabled) { pane.classList.add('hidden'); return; }
   pane.classList.remove('hidden');
   el('inspIP').textContent = h.ip;
   el('inspSub').textContent = displayName(h) || h.vendor || 'Discovered host';
@@ -1765,7 +1795,7 @@ function renderInspector() {
     ${h.hostname ? kvRow('Name / Source', `${esc(h.hostname)}${h.nameSource ? ` <span class="tag tag-muted">${esc(h.nameSource)}</span>` : ''}`, true) : ''}
     ${kvRow('Group', esc(h.group || '—'))}
     ${kvRow('Vendor', esc(h.vendor || 'Unknown'))}
-    ${kvRow('MAC', esc(h.mac || '—') + (h.randomizedMac ? ' <span class="tag tag-muted">PRIV</span>' : '') + (h.duplicateMac ? ' <span class="tag tag-warn">DUP</span>' : ''), true)}
+    ${kvRow('MAC', esc(h.mac || '—') + (h.randomizedMac ? ' <span class="tag tag-priv">PRIV</span>' : '') + (h.duplicateMac ? ' <span class="tag tag-dup-mac">DUP MAC</span>' : '') + (/(ip conflict|conflict:\s*\d)/i.test(h.lastChange || '') ? ' <span class="tag tag-dup-ip">DUP IP</span>' : ''), true)}
     ${kvRow('Device Type', `${esc(conf)}${h.typeReason ? `<br><span class="tag-muted">${esc(h.typeReason)}</span>` : ''}`)}
     ${kvRow('OS Hint / TTL', esc(h.osHint ? `${h.osHint} (TTL ${h.ttl})` : (h.ttl ? `TTL ${h.ttl}` : '—')))}
     ${kvRow('Latency', h.rttMs > 0 ? `${h.rttMs.toFixed(1)} ms` : '—', true)}
@@ -2319,6 +2349,7 @@ function topoAccentColor(n, mode) {
 function topoGlyph(dt) {
   switch (dt) {
     case 'wan': return '<circle cx="11" cy="11" r="6.5"/><path d="M4.5 11h13M11 4.5c2.2 2 2.2 11 0 13M11 4.5c-2.2 2-2.2 11 0 13"/>';
+    case 'segment': return '<path d="M2.5 11h17M6 7.5v7M11 7.5v7M16 7.5v7"/>';
     case 'router': return '<rect x="3" y="9" width="16" height="7" rx="1.4"/><path d="M7 9V5.5M15 9V5.5M6.5 12.5h.01M10 12.5h.01"/>';
     case 'switch': return '<rect x="2.5" y="8" width="17" height="6" rx="1.2"/><path d="M6 11h.01M9.5 11h.01M13 11h.01M16.5 11h.01"/>';
     case 'ap': return '<path d="M5.5 10.5a8 8 0 0 1 11 0M7.8 13a4.6 4.6 0 0 1 6.4 0"/><circle cx="11" cy="16" r="1.2" fill="currentColor" stroke="none"/>';
@@ -2422,7 +2453,12 @@ function renderTopologySVG() {
   const visibleEdges = (g.edges || []).filter((e) => visSet.has(e.from) && visSet.has(e.to));
 
   const dupTxt = g.dupMacCount > 0 ? ` · ${g.dupMacCount} dup-MAC` : '';
-  if (sumEl) sumEl.textContent = `${g.totalHosts} host(s) · ${g.onlineHosts} online · ${g.infraCount} infra${dupTxt}`;
+  const linkStats = [
+    g.verifiedLinks > 0 ? `${g.verifiedLinks} verified` : '',
+    g.pinnedLinks > 0 ? `${g.pinnedLinks} pinned` : '',
+    g.logicalLinks > 0 ? `${g.logicalLinks} logical` : ''
+  ].filter(Boolean).join(', ');
+  if (sumEl) sumEl.textContent = `${g.totalHosts} host(s) · ${g.onlineHosts} online${linkStats ? ` · ${linkStats}` : ''}${dupTxt}`;
 
   const NODE_W = 172;
   const NODE_H = 54;
@@ -2482,8 +2518,20 @@ function renderTopologySVG() {
       return `<path class="topo-edge topo-edge-dup-mac" d="M ${a.cx} ${a.top} Q ${midX} ${midY} ${b.cx} ${b.top}"><title>Shared / Duplicate MAC</title></path>`;
     }
     const midY = (a.bottom + b.top) / 2;
-    const cls = e.kind === 'uplink' ? 'topo-edge topo-edge-uplink' : (e.kind === 'infra' ? 'topo-edge topo-edge-infra' : 'topo-edge');
-    return `<path class="${cls}" d="M ${a.cx} ${a.bottom} C ${a.cx} ${midY}, ${b.cx} ${midY}, ${b.cx} ${b.top}" />`;
+    let cls = 'topo-edge topo-edge-logical';
+    if (e.confidence === 'verified') cls = 'topo-edge topo-edge-verified';
+    else if (e.confidence === 'pinned') cls = 'topo-edge topo-edge-pinned';
+    else if (e.kind === 'uplink') cls = 'topo-edge topo-edge-uplink';
+    let pill = '';
+    if (e.label && (e.confidence === 'verified' || e.confidence === 'pinned')) {
+      const lx = (a.cx + b.cx) / 2;
+      const ly = midY;
+      const txt = topoTrunc(e.label, 18);
+      const pw = Math.max(36, txt.length * 5.6 + 10);
+      const pCls = e.confidence === 'verified' ? 'is-verified' : 'is-pinned';
+      pill = `<rect class="topo-edge-pill-bg ${pCls}" x="${(lx - pw / 2).toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="${pw.toFixed(1)}" height="15" rx="3" /><text class="topo-edge-pill-text" x="${lx.toFixed(1)}" y="${(ly + 2.5).toFixed(1)}" text-anchor="middle">${esc(txt)}</text>`;
+    }
+    return `<path class="${cls}" d="M ${a.cx} ${a.bottom} C ${a.cx} ${midY}, ${b.cx} ${midY}, ${b.cx} ${b.top}"><title>${esc(`${e.confidence || 'logical'}${e.label ? ': ' + e.label : ''}${e.source ? ' (' + e.source + ')' : ''}`)}</title></path>${pill}`;
   });
 
   const nodeParts = visibleNodes.map((n) => {
@@ -2494,9 +2542,9 @@ function renderTopologySVG() {
     const isMatch = q ? hay.includes(q) : false;
     const isDim = q && !isMatch && n.tier > 1;
     const sel = state.topoSelectedId === n.id;
-    const cls = ['topo-node', sel ? 'is-selected' : '', isDim ? 'is-dimmed' : '', isMatch ? 'is-match' : ''].filter(Boolean).join(' ');
+    const cls = ['topo-node', n.deviceType === 'segment' ? 'topo-node-segment' : '', sel ? 'is-selected' : '', isDim ? 'is-dimmed' : '', isMatch ? 'is-match' : ''].filter(Boolean).join(' ');
     const badge = n.isGateway ? 'GW' : (n.isSelf ? 'SELF' : (n.duplicateMac ? 'DUP' : (n.monitorState === 'new' ? 'NEW' : (!n.synthetic && !n.online ? 'OFF' : ''))));
-    const badgeFill = badge === 'GW' ? '#107c10' : (badge === 'DUP' || badge === 'NEW' ? '#d29922' : (badge === 'OFF' ? '#d13438' : '#3b82f6'));
+    const badgeFill = badge === 'GW' ? '#16a34a' : (badge === 'SELF' ? '#0284c7' : (badge === 'DUP' ? '#9333ea' : (badge === 'NEW' ? '#d29922' : (badge === 'OFF' ? '#dc2626' : '#0e639c'))));
     const rttStr = (!n.synthetic && n.rttMs > 0) ? `${n.rttMs.toFixed(n.rttMs < 10 ? 1 : 0)}ms` : '';
     const sub = n.ip && n.ip !== n.label ? n.ip : (n.deviceType === 'wan' ? 'External' : (n.vendor ? topoTrunc(n.vendor, 20) : n.deviceType));
 
@@ -2552,16 +2600,60 @@ function renderTopoDetail(id) {
   el('topoDetSub').textContent = n.ip || (n.synthetic ? 'Logical anchor' : n.mac || '—');
   const ports = (n.openPorts || []).length ? n.openPorts.join(', ') : '—';
   const rel = n.watchTotal > 0 ? `${n.reliabilityPct}% (${n.watchTotal} runs)` : '—';
+  const pinSection = (!n.synthetic && n.ip) ? (() => {
+    const parents = (state.topoGraph?.nodes || [])
+      .filter((x) => !x.synthetic && x.ip && x.ip !== n.ip)
+      .sort((a, b) => {
+        const ra = ['router', 'switch', 'ap'].includes(a.deviceType) ? 0 : 1;
+        const rb = ['router', 'switch', 'ap'].includes(b.deviceType) ? 0 : 1;
+        return ra - rb || String(a.label).localeCompare(String(b.label));
+      });
+    const opts = ['<option value="">LAN Segment (Auto / Unverified)</option>']
+      .concat(parents.map((p) => {
+        const sel = (n.uplinkParent && (n.uplinkParent === p.ip || n.uplinkParent === p.mac)) ? 'selected' : '';
+        return `<option value="${esc(p.ip)}" ${sel}>[${esc((p.deviceType || '').toUpperCase())}] ${esc(p.label)} (${esc(p.ip)})</option>`;
+      })).join('');
+    return `<div class="topo-pin-box">
+      <label for="topoPinParent">Connected To (Saved per Profile)</label>
+      <select id="topoPinParent">${opts}</select>
+      <label for="topoPinPort">Port / Link Label (optional)</label>
+      <input id="topoPinPort" type="text" class="mono" value="${esc(n.uplinkPort || '')}" placeholder="e.g. Port 7, ether3, Wi-Fi 5G" />
+      <div class="topo-pin-actions">
+        <button id="topoPinSaveBtn" type="button" class="btn btn-sm btn-primary">Save Link</button>
+        <button id="topoPinClearBtn" type="button" class="btn btn-sm">Clear</button>
+      </div>
+    </div>`;
+  })() : '';
   el('topoDetBody').innerHTML = `<table class="kv-table">
-    <tr><th>State</th><td>${esc((n.monitorState || (n.online ? 'online' : 'offline')).toUpperCase())}</td></tr>
-    <tr><th>Type</th><td class="mono">${esc(n.deviceType || 'unknown')}</td></tr>
-    <tr><th>IP</th><td class="mono">${esc(n.ip || '—')}</td></tr>
-    <tr><th>MAC</th><td class="mono">${esc(n.mac || '—')}${n.duplicateMac ? ' <span class="tag-warn">DUP</span>' : ''}</td></tr>
-    <tr><th>Vendor</th><td>${esc(n.vendor || '—')}</td></tr>
-    <tr><th>RTT</th><td class="mono">${n.rttMs > 0 ? n.rttMs.toFixed(1) + ' ms' : '—'}</td></tr>
-    <tr><th>Reliability</th><td class="mono">${esc(rel)}</td></tr>
-    <tr><th>Open Ports</th><td class="mono">${esc(ports)}</td></tr>
-  </table>`;
+    ${kvRow('State', esc((n.monitorState || (n.online ? 'online' : 'offline')).toUpperCase()))}
+    ${kvRow('Type', esc(n.deviceType || 'unknown'), true)}
+    ${kvRow('IP', esc(n.ip || '—'), true)}
+    ${kvRow('MAC', esc(n.mac || '—') + (n.duplicateMac ? ' <span class="tag tag-dup-mac">DUP MAC</span>' : ''), true)}
+    ${kvRow('Vendor', esc(n.vendor || '—'))}
+    ${kvRow('RTT', n.rttMs > 0 ? n.rttMs.toFixed(1) + ' ms' : '—', true)}
+    ${kvRow('Reliability', esc(rel), true)}
+    ${kvRow('Open Ports', esc(ports), true)}
+  </table>${pinSection}`;
+  el('topoPinSaveBtn')?.addEventListener('click', async () => {
+    const parent = el('topoPinParent')?.value || '';
+    const port = el('topoPinPort')?.value.trim() || '';
+    try {
+      await getApp()?.SetHostUplink?.(n.mac || '', n.ip, parent, port);
+      const h = state.hosts.get(n.ip);
+      if (h) { h.uplinkParent = parent; h.uplinkPort = port; }
+      await refreshTopology(false, false);
+      toast(parent ? `Pinned ${n.label} → ${parent}${port ? ` (${port})` : ''}` : `Cleared pinned link for ${n.label}`, 2600);
+    } catch (e) { toast(`Save link failed: ${e}`, 3500); }
+  });
+  el('topoPinClearBtn')?.addEventListener('click', async () => {
+    try {
+      await getApp()?.SetHostUplink?.(n.mac || '', n.ip, '', '');
+      const h = state.hosts.get(n.ip);
+      if (h) { h.uplinkParent = ''; h.uplinkPort = ''; }
+      await refreshTopology(false, false);
+      toast(`Cleared pinned link for ${n.label}`, 2200);
+    } catch (e) { toast(`Clear link failed: ${e}`, 3500); }
+  });
   const disabled = !!(n.synthetic || !n.ip);
   ['topoActWeb', 'topoActDiag', 'topoActEdit', 'topoActConflict', 'topoActMonitor'].forEach((bid) => {
     if (el(bid)) el(bid).disabled = disabled;
@@ -2894,7 +2986,15 @@ function bindEvents() {
     });
   });
 
-  el('closeInspectorBtn').addEventListener('click', () => { state.selectedIP = null; renderTable(); renderInspector(); });
+  el('toggleInspectorBtn')?.addEventListener('click', async () => {
+    const next = !!state.settings?.inspectorDisabled;
+    await setInspectorEnabled(next, true);
+    toast(next ? 'Details pane enabled' : 'Details pane hidden (stays closed on row click)', 2000);
+  });
+  el('closeInspectorBtn').addEventListener('click', async () => {
+    await setInspectorEnabled(false, false);
+    toast('Details pane closed — click "Details: Off" to re-enable', 2400);
+  });
   const cur = () => state.selectedIP ? state.hosts.get(state.selectedIP) : null;
   el('actWeb').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenURL(webUrlForHost(h)); });
   el('actRDP').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenRDP(h.ip); });
@@ -2959,6 +3059,7 @@ function bindEvents() {
       case 'snmp': switchTab('tools'); await runSNMPQuery(h.ip); break;
       case 'set-type': openTypePicker(h.ip, null); break;
       case 'edit-notes': openHostNoteModal(h.ip); break;
+      case 'details': await setInspectorEnabled(true, true); break;
       case 'toggle-mute': await toggleMuteHostActions(h.ip); break;
       case 'host-rule': openHostRuleModal(h.ip); break;
       case 'copy-ip': copyText(h.ip, 'IP copied'); break;
@@ -3542,6 +3643,24 @@ async function runConflictCheck(targetIP) {
   el('topoZoomOutBtn')?.addEventListener('click', () => zoomTopologyBy(1 / 1.2));
   el('topoFitBtn')?.addEventListener('click', () => fitTopologyView());
   el('topoRefreshBtn')?.addEventListener('click', () => refreshTopology(false, true));
+  el('topoDiscoverBtn')?.addEventListener('click', async () => {
+    const btn = el('topoDiscoverBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Scanning Switches…'; }
+    try {
+      const count = await getApp()?.DiscoverSwitchTopology?.('', 'public');
+      await refreshTopology(false, false);
+      toast(
+        count > 0
+          ? `Discovered ${count} verified switch/LLDP link(s)`
+          : 'No SNMP Bridge-MIB / LLDP links found (managed switches require read-only SNMP enabled)',
+        3600
+      );
+    } catch (e) {
+      toast(`Switch discovery error: ${e}`, 3500);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Switch Ports'; }
+    }
+  });
   el('topoExportBtn')?.addEventListener('click', (e) => { e.stopPropagation(); el('topoExportDropdown')?.classList.toggle('hidden'); });
   el('topoExpSvgBtn')?.addEventListener('click', async () => {
     try {
@@ -3705,16 +3824,44 @@ async function runConflictCheck(targetIP) {
       applyMonitorConfigToUI(s.monitor);
       applyCtxPrefsToUI(s.hiddenCtxItems);
       applyCtxMenuVisibility(s.hiddenCtxItems);
+      if (el('setInspectorAuto')) el('setInspectorAuto').checked = !s.inspectorDisabled;
+      syncInspectorToggleBtn();
       if (el('setCloseAction')) el('setCloseAction').value = s.closeAction || (s.minimizeToTray ? 'tray' : '');
     });
-    rt.EventsOn('netfp:active', async (det) => {
-      const prevId = state.activeFP?.id || '';
+    rt.EventsOn('netfp:switched', async (info) => {
+      if (!info) return;
+      // Clear stale hosts/baseline/topology immediately so the previous network is never poisoned.
+      state.hosts.clear();
+      state.lastSummary = null;
+      state.reportSource = 'none';
+      state.reportAt = 0;
+      state.selectedIP = null;
+      state.topoGraph = null;
+      state.topoSelectedId = null;
+      state.topoFirstFitDone = false;
+      state.snmpCache.clear();
+      renderTable();
+      renderInspector();
+      applyReportModeUI();
+      if (el('view-topology')?.classList.contains('active')) renderTopologySVG();
+
+      if (info.profileChanged) {
+        await loadProfilesAndSession();
+      }
+      await loadAdapters();
+      if (info.newCidr && !state.settings?.adapterTargets?.[el('adapterSelect')?.value || '']) {
+        el('targetsInput').value = info.newCidr;
+        el('optTargets').value = info.newCidr;
+      }
+      const fromLbl = info.prevName || 'previous network';
+      const toLbl = info.newName || info.newCidr || 'new network';
+      const profNote = info.profileChanged ? ` (profile → ${info.profileName})` : '';
+      toast(`Network switched: ${fromLbl} → ${toLbl}${profNote} — workspace isolated`, 4500);
+      if (info.reason !== 'scan') maybeAutoScan(state.activeFP, 'Network switched');
+    });
+    rt.EventsOn('netfp:active', (det) => {
       state.activeFP = det;
       updateStatusFP(det);
-      if (det && det.id && prevId && det.id !== prevId) {
-        await loadAdapters();
-        maybeAutoScan(det, 'Network switched');
-      }
     });
     rt.EventsOn('monitor:event', (ev) => {
       state.events.unshift(ev); if (state.events.length > 1000) state.events.pop();

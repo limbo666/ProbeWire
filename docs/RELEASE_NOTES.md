@@ -1,25 +1,24 @@
-# ProbeWire v1.0.1 — Adaptive Multi-IP & Supernet Release
+# ProbeWire v1.1.1 — Honest Topology, Network Isolation & UI Polish
 
-Extract `probewire-v1.0.1-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required. Keeping both executables in the same folder lets them share portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
+Extract `probewire-v1.1.1-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required. Keeping both executables in the same folder lets them share portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
 
 ---
 
-## What's New in v1.0.1
+## What's New in v1.1.1 (includes v1.1.0)
 
-- **Fixed Multi-IP Adapter Selection (`Name|IP` keys)**:
-  - Each IPv4 address on a multi-IP adapter now has its own unique selector entry showing exact IP, CIDR, and subnet-matched gateway (e.g. `[LAN] Ethernet — 192.168.0.1 (192.168.0.0/23 · GW 192.168.1.1)`).
-  - Picking another IP on the same adapter now properly switches **`Targets`** and re-detects the **Network Fingerprint** instead of staying stuck on the first IP.
-- **Accurate Supernet & Gateway Calculation (`internal/netinfo`)**:
-  - Correctly calculates CIDR, first/last usable IPv4 range, and host count for supernets & custom masks (e.g., `192.168.0.1` / `255.255.254.0` → **`192.168.0.0/23`**, range `192.168.0.1–192.168.1.254`, `510` hosts).
-  - Sorts Windows default gateways per interface by lowest route metric and attaches only the gateway belonging to each IP's exact subnet.
-- **Per-IP Target Memory & `Subnets` Popover**:
-  - Automatically remembers your last selected adapter/IP (`LastAdapterID`) and per-IP target list (`AdapterTargets`) across refreshes and restarts.
-  - New **`Subnets`** button beside **`Targets`** shows the active IP's mask, CIDR, usable range, host count, and gateway; lets you check/uncheck sibling IPs on the same adapter, add extra CIDRs/ranges, click **`All on Adapter`**, or reset to **`Selected Only`**.
-- **Backend & CLI Sync**:
-  - `pickAdapter()` and `netfp.Detect()` honor `Name|IP` (and `RenewDHCP` strips `|IP` cleanly before invoking `ipconfig /renew`).
-  - `probewire-cli.exe adapters` now displays `ID`, `TYPE`, `IP`, `MASK`, `CIDR`, `RANGE`, `GATEWAY`, and `HOSTS`.
+### Real Connection Discovery & Honest Topology (`v1.1.0`)
+- **Honest `LAN Segment (CIDR)` bus & link confidence:** unverified hosts connect via **dashed muted lines** (`Logical`) instead of falsely pretending to be plugged into a switch.
+- **Solid labeled verified & pinned links:**
+  - **Green solid (`Verified`):** automatic **SNMP `Bridge-MIB`** (`MAC → Port`), **`LLDP-MIB`** neighbor uplinks (**`Switch Ports`** button), and live passive **`SELF → Wi-Fi AP BSSID`** association (`5 GHz · Ch 36`).
+  - **Blue solid (`Pinned`):** manual **`Connected To / Port Label`** links set inside the Topology Node Detail Drawer and saved permanently per Network Profile.
+- **CLI sync:** `probewire-cli snmp <IP> --interfaces --fdb --lldp` and `probewire-cli topology --from scan.json --snmp-switch <IP>`.
 
-*Includes everything from **v1.0.0**: **Universal Read-Only SNMP v1/v2c**, **Interactive Network Topology View**, **Zero-Driver Device Name Discovery Pack**, **Customizable Right-Click Menu**, **On-Demand Single-Host Refresh**, **Single-Instance Lock**, **Saved Snapshot Mode & Report Age**, **Unread Event Indicators**, **WLAN Analyzer**, **Background Guard**, **Event Actions**, and **Native System Tray**.*
+### Network Auto-Switch Isolation Fix (`v1.1.1`)
+- Moving from a saved network (e.g., `Starlink 192.168.1.0/24`) to a different fingerprint (e.g., `192.168.0.0/23` or another named site) now automatically clears stale hosts/baseline/SNMP/topology state, switches mismatched saved profiles safely back to **`Default (Ad-hoc)`** (or the matching saved profile), and isolates saved remarks/colors so existing networks are **never poisoned**.
+
+### Persistent Details Pane & Unique Badge Colors (`v1.1.1`)
+- **Details Pane On/Off Toggle:** clicking **`×`** keeps the Details pane closed permanently across row clicks and restarts. Re-enable anytime via **`Details: Off / On`** beside **`Columns ▾`**, **Options… → General**, or right-click → **`Show Details Pane`**.
+- **Unique Semantic Badge Colors** *(Dark & Light themes)*: **`DUP MAC`** = **Purple**, **`DUP IP`** = **Red**, **`GW`** = **Emerald**, **`SELF`** = **Sky Blue**, **`PRIV`** = **Slate Gray**, **`RULE`** = **Cyan**, **`MUTE`** = **Bronze**, **`GROUP`** = **Indigo**, **`NEW`** = **Amber**, **`CHANGED`** = **Cobalt Blue**, **`MISS`** = **Deep Orange**, **`OFFLINE`** = **Crimson**.
 
 ---
 
@@ -27,7 +26,7 @@ Extract `probewire-v1.0.1-windows-amd64.zip` to any folder and run **`probewire.
 
 - **Verify archive checksum (PowerShell):**
   ```powershell
-  Get-FileHash .\probewire-v1.0.1-windows-amd64.zip -Algorithm SHA256
+  Get-FileHash .\probewire-v1.1.1-windows-amd64.zip -Algorithm SHA256
   ```
 - **Windows SmartScreen notice:** ProbeWire binaries are currently unsigned open-source builds; click **More info → Run anyway** on first launch, or build directly from source using `.\scripts\build-release.ps1`.
 - **Full Guide:** see `docs/USER_GUIDE.md` inside the ZIP or in the repository.

@@ -317,13 +317,45 @@ func (s *Store) SaveAnnotation(ann models.HostAnnotation) error {
 		return nil
 	}
 	ann.UpdatedAt = time.Now()
-	if prev, ok := s.state.ProfileAnnotations[pid][ann.Key]; ok && ann.ObservedName == "" {
-		ann.ObservedName = prev.ObservedName
+	if prev, ok := s.state.ProfileAnnotations[pid][ann.Key]; ok {
+		if ann.ObservedName == "" {
+			ann.ObservedName = prev.ObservedName
+		}
+		if ann.UplinkParent == "" && ann.UplinkPort == "" {
+			ann.UplinkParent = prev.UplinkParent
+			ann.UplinkPort = prev.UplinkPort
+		}
 	}
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" {
 		delete(s.state.ProfileAnnotations[pid], ann.Key)
 	} else {
 		s.state.ProfileAnnotations[pid][ann.Key] = ann
+	}
+	return s.saveLocked()
+}
+
+// SetHostUplink persists a manual "Connected To / Port" topology link for a device
+// without overwriting its existing alias, notes, color, or type override.
+func (s *Store) SetHostUplink(mac, ip, parent, port string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileAnnotations[pid] == nil {
+		s.state.ProfileAnnotations[pid] = make(map[string]models.HostAnnotation)
+	}
+	key := HostKey(mac, ip)
+	if key == "" {
+		return nil
+	}
+	ann := s.state.ProfileAnnotations[pid][key]
+	ann.Key = key
+	ann.UplinkParent = strings.TrimSpace(parent)
+	ann.UplinkPort = strings.TrimSpace(port)
+	ann.UpdatedAt = time.Now()
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" {
+		delete(s.state.ProfileAnnotations[pid], key)
+	} else {
+		s.state.ProfileAnnotations[pid][key] = ann
 	}
 	return s.saveLocked()
 }
@@ -379,6 +411,8 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 			h.Color = ann.Color
 			h.TypeOverride = ann.TypeOverride
 			h.ObservedName = ann.ObservedName
+			h.UplinkParent = ann.UplinkParent
+			h.UplinkPort = ann.UplinkPort
 			if strings.TrimSpace(h.Hostname) == "" && strings.TrimSpace(ann.ObservedName) != "" {
 				h.Hostname = ann.ObservedName
 				h.NameSource = "remembered"
