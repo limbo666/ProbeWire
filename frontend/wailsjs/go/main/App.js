@@ -58,6 +58,10 @@ export function CompareSnapshotFiles(arg1, arg2) {
   return window['go']['main']['App']['CompareSnapshotFiles'](arg1, arg2);
 }
 
+export function ConvertCurrentToNewProfile(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ConvertCurrentToNewProfile'](arg1, arg2, arg3);
+}
+
 export function DefaultConfig() {
   return window['go']['main']['App']['DefaultConfig']();
 }

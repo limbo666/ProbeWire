@@ -336,3 +336,39 @@ func TestBaselineAndNamedSnapshotsLifecycle(t *testing.T) {
 		t.Fatalf("expected Baseline updated to 2 hosts after PromoteSnapshotToBaseline, got ok=%v len=%d", ok, len(b2.Hosts))
 	}
 }
+
+func TestCloneProfileDataPreservesLabelsAndIPHistory(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	_ = s.SaveAnnotation(models.HostAnnotation{
+		Key:          HostKey("AA:00:00:00:00:77", "192.168.1.77"),
+		Alias:        "Lab Printer",
+		Color:        "purple",
+		TypeOverride: "printer",
+	})
+	_ = s.SetIPShared("192.168.1.200", true, "Bench")
+	s.RecordIPDevices([]models.Host{{IP: "192.168.1.200", MAC: "AA:00:00:00:00:88", Vendor: "Dell"}}, 12)
+
+	site, err := s.SaveProfile(models.NetworkProfile{Name: "Converted Site", Targets: "192.168.1.0/24", LoadLastOnStartup: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CloneProfileData(DefaultProfileID, site.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetActiveProfile(site.ID); err != nil {
+		t.Fatal(err)
+	}
+	h := models.Host{IP: "192.168.1.77", MAC: "AA:00:00:00:00:77"}
+	s.ApplyAnnotation(&h)
+	if h.Alias != "Lab Printer" || h.Color != "purple" || h.TypeOverride != "printer" {
+		t.Fatalf("expected cloned annotations on new site, got %+v", h)
+	}
+	rec, ok := s.GetIPRecord("192.168.1.200")
+	if !ok || !rec.Shared || len(rec.History) != 1 {
+		t.Fatalf("expected cloned IP history on new site, got ok=%v rec=%+v", ok, rec)
+	}
+}

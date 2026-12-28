@@ -158,6 +158,8 @@ Use **Host Diagnostic** to reliability-test any specific device — **including 
   - **`Auto-scan on startup`:** immediately launches a fresh scan on startup/switch for that site.
 - **Authoritative Baseline & Named Snapshots (`Set Baseline` / `Save Snapshot` / `Snapshots…`):**
   - Only the **Baseline** is restored automatically on the next run; on-demand named snapshots never overwrite it unless you explicitly click **`Overwrite Baseline…`** in **`Snapshots vs. Baseline`**.
+- **Convert Temp to a New Site (`SITE` dropdown):** choose **`+ Save Current as New Site…`** directly from the top dropdown to copy labels, IP history, Baseline, and startup rules into a named profile.
+- **Resizable Columns:** drag any Monitor column header's right edge to resize (persisted across restarts); double-click an edge to reset that column's width.
 - **Auto-start Watch Mode on launch** (**Options → General → Startup**): resumes continuous Watch Mode with your saved interval, depth, targets, and Event Actions (pairs cleanly with **Start with Windows `--tray`**).
 
 ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **portable network fingerprints**:

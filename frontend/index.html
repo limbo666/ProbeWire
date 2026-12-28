@@ -67,7 +67,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">1.3.1</span>
+          <span id="versionLabel" class="app-ver">1.3.2</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -752,14 +752,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v1.3.1</div>
+              <div id="aboutVersionPill" class="about-ver mono">v1.3.2</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">1.3.1</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">1.3.2</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -794,7 +794,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v1.3.1</span>
+        <span id="statusVer">v1.3.2</span>
       </div>
     </footer>
   </div>
@@ -994,6 +994,45 @@
             </table>
           </div>
         </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save Current Temp Workspace as New Site Modal (from SITE dropdown) -->
+  <div id="newSiteModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Save current workspace as new site">
+    <div class="note-modal" style="width:min(450px,100%)">
+      <div class="note-modal-head">
+        <strong>Save Current Workspace as New Site</strong>
+        <button id="nsCloseBtn" type="button" class="btn btn-icon btn-sm" title="Cancel (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <div class="form-cols-2">
+          <div class="form-row">
+            <label for="nsNameInput">Site Name</label>
+            <input id="nsNameInput" type="text" placeholder="e.g. Athens Office, Home LAN" />
+          </div>
+          <div class="form-row">
+            <label for="nsTargetsInput">Target CIDR / Range</label>
+            <input id="nsTargetsInput" type="text" class="mono" placeholder="192.168.1.0/24" spellcheck="false" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="nsDescInput">Description / Notes (optional)</label>
+          <input id="nsDescInput" type="text" placeholder="Location, ISP, VLAN notes…" />
+        </div>
+        <div class="check-grid" style="margin-top:4px">
+          <label class="check-row"><input id="nsCopyLabelsChk" type="checkbox" checked /> Copy device names, colors, types, notes &amp; IP history</label>
+          <label class="check-row"><input id="nsSetBaselineChk" type="checkbox" checked /> Lock current online hosts as this site's Baseline</label>
+          <label class="check-row"><input id="nsLoadLastChk" type="checkbox" checked /> Load previous list on startup / switch</label>
+          <label class="check-row"><input id="nsAutoScanChk" type="checkbox" /> Auto-scan on startup / switch</label>
+        </div>
+      </div>
+      <div class="note-modal-foot">
+        <span class="tag-muted" style="font-size:11px">Switches to the new site immediately</span>
+        <div class="note-modal-foot-btns">
+          <button id="nsCancelBtn" type="button" class="btn">Cancel</button>
+          <button id="nsSaveBtn" type="button" class="btn btn-primary">Create &amp; Switch</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1443,61 +1482,61 @@
 
           <!-- Network Profiles -->
           <div id="pcat-profiles" class="prefs-page">
-            <h3>Network Profiles</h3>
-            <p class="help-text">Isolate settings, aliases, color tags, baselines, and optional saved results per network site (e.g. Home, Office, Client Site). Use <strong>Default (Temp)</strong> for clean one-off scans.</p>
+            <h3>Network Profiles <span class="tag tag-group" style="vertical-align:middle;margin-left:6px">Workspaces</span></h3>
+            <p class="help-text"><strong>Purpose:</strong> Separate <em>targets, scan depth, monitoring rules, baselines, and startup behavior</em> per site (e.g. Home, Office, Client Site). Physical auto-detection lives under <strong>Network Fingerprints</strong>.</p>
             <div id="profilesList" class="profiles-list"></div>
-            <fieldset class="group-box" style="margin-top:10px">
-              <legend>Save New Profile from Current Settings</legend>
+            <div class="form-actions" style="margin-top:6px;margin-bottom:4px;justify-content:space-between;align-items:center;flex-wrap:wrap">
+              <span class="tag-muted" style="font-size:11px">Save your current toolbar targets, depth &amp; monitor settings into the active profile:</span>
+              <button id="updateActiveProfileBtn" class="btn">Update Active Profile</button>
+            </div>
+            <fieldset class="group-box" style="margin-top:8px">
+              <legend>Create New Profile</legend>
               <div class="form-cols-2">
                 <div class="form-row"><label for="newProfName">Profile Name</label><input id="newProfName" type="text" placeholder="e.g. Home LAN" /></div>
                 <div class="form-row"><label for="newProfTargets">Target CIDR / Range</label><input id="newProfTargets" type="text" placeholder="192.168.1.0/24" spellcheck="false" /></div>
               </div>
               <div class="form-row"><label for="newProfDesc">Description (optional)</label><input id="newProfDesc" type="text" placeholder="Site notes" /></div>
               <div class="check-grid" style="margin:6px 0">
-                <label class="check-row"><input id="newProfLoadLast" type="checkbox" checked /> Show previous host list immediately on startup / switch <span class="check-hint">(clearly marked as saved)</span></label>
-                <label class="check-row"><input id="newProfAutoScan" type="checkbox" /> Immediately auto-scan on startup / switch to update host states</label>
+                <label class="check-row"><input id="newProfLoadLast" type="checkbox" checked /> Load previous list on startup / switch <span class="check-hint">(per-site; shown with PREVIOUS RESULTS banner)</span></label>
+                <label class="check-row"><input id="newProfAutoScan" type="checkbox" /> Auto-scan on startup / switch <span class="check-hint">(per-site refresh)</span></label>
               </div>
               <div class="form-actions">
                 <button id="createProfileBtn" class="btn btn-primary">Create &amp; Switch</button>
-                <button id="updateActiveProfileBtn" class="btn">Update Active Profile</button>
               </div>
             </fieldset>
           </div>
 
           <!-- Network Fingerprints (Portable Program Folder) -->
           <div id="pcat-fingerprints" class="prefs-page">
-            <h3>Network Fingerprints (Portable)</h3>
-            <p class="help-text">Uniquely identifies networks by <strong>Gateway IP + MAC, CIDR, and Wi-Fi SSID</strong>. Saved directly in the program folder so device remarks, colors, types, and site notes travel with ProbeWire.</p>
+            <h3>Network Fingerprints <span class="tag tag-self" style="vertical-align:middle;margin-left:6px">Auto-Detect</span></h3>
+            <p class="help-text"><strong>Purpose:</strong> Identify physical networks automatically by <strong>Gateway IP + MAC, CIDR, and Wi-Fi SSID</strong> and isolate portable device labels beside the executable (prevents cross-network poisoning). Scan/startup rules live in <strong>Network Profiles</strong> and <strong>General</strong>.</p>
 
             <label class="check-row" style="margin-bottom:8px">
               <input id="fpAutoMatchChk" type="checkbox" checked />
-              Automatically recall saved remarks, colors &amp; type overrides when a known network is detected
+              Auto-recall portable remarks, colors &amp; custom types when a known physical network is detected
             </label>
-            <div class="tag-muted" style="font-size:11px;margin-bottom:8px">
-              Tip: enable <strong>Scan automatically when ProbeWire starts or switches networks</strong> (<em>Only scan saved or named networks</em>) in <strong>Options → General</strong>.
-            </div>
 
             <fieldset class="group-box">
-              <legend>Current Network Fingerprint</legend>
+              <legend>Detected Physical Network</legend>
               <table class="kv-table" style="margin-bottom:8px">
                 <tr><th>Fingerprint ID</th><td id="fpCurId" class="mono">—</td></tr>
                 <tr><th>Gateway / MAC</th><td id="fpCurGw" class="mono">—</td></tr>
                 <tr><th>CIDR / SSID</th><td id="fpCurCidr" class="mono">—</td></tr>
-                <tr><th>Storage File</th><td id="fpStorePath" class="mono">—</td></tr>
+                <tr><th>Portable File</th><td id="fpStorePath" class="mono">—</td></tr>
               </table>
               <div class="form-cols-2">
                 <div class="form-row"><label for="fpCurName">Network Name</label><input id="fpCurName" type="text" placeholder="e.g. Home Starlink, Athens Office" /></div>
                 <div class="form-row"><label for="fpCurNotes">Site Remarks (optional)</label><input id="fpCurNotes" type="text" placeholder="ISP, VLAN, notes…" /></div>
               </div>
               <div class="form-actions" style="align-items:center;flex-wrap:wrap">
-                <label class="check-inline"><input id="fpCurKeep" type="checkbox" checked /> Keep this network</label>
+                <label class="check-inline"><input id="fpCurKeep" type="checkbox" checked /> Protect from Clear Unkept</label>
                 <button id="fpSaveCurrentBtn" class="btn btn-primary">Save / Remember Network</button>
                 <button id="fpDetectBtn" class="btn">Re-detect</button>
               </div>
             </fieldset>
 
             <fieldset class="group-box" style="margin-top:10px">
-              <legend>Saved Networks</legend>
+              <legend>Saved Physical Networks</legend>
               <div id="fpSavedList" class="profiles-list"></div>
               <div class="form-actions" style="margin-top:10px;flex-wrap:wrap">
                 <button id="fpClearUnkeptBtn" class="btn">Clear Unkept</button>
@@ -1508,24 +1547,39 @@
 
           <!-- Persistence & Data -->
           <div id="pcat-persistence" class="prefs-page">
-            <h3>Persistence &amp; Data</h3>
-            <p class="help-text">By default, scans start clean with no stale results. Turn on cross-run persistence below if you want ProbeWire to remember results and baselines between restarts (scoped per Network Profile).</p>
-            <div class="check-grid">
-              <label class="check-row"><input id="setPersistResults" type="checkbox" /> Save last scan results &amp; baseline across restarts</label>
-              <label class="check-row"><input id="setPersistEvents" type="checkbox" /> Save change-event history across restarts</label>
-              <label class="check-row"><input id="setPersistAnnotations" type="checkbox" checked /> Save device aliases, notes, groups &amp; color tags</label>
-              <label class="check-row"><input id="setPersistOptions" type="checkbox" checked /> Remember theme, density &amp; scan options</label>
-            </div>
-            <div class="form-row" style="margin-top:12px">
-              <label>Data File Location</label>
-              <input id="dataPathDisplay" type="text" readonly class="mono" />
-            </div>
-            <div class="form-actions" style="flex-wrap:wrap">
-              <button id="openDataDirBtn" class="btn">Open Data Folder</button>
-              <button id="exportBackupBtn" class="btn">Export Backup JSON…</button>
-              <button id="importBackupBtn" class="btn">Import Backup JSON…</button>
-              <button id="clearResultsBtn" class="btn">Clear Saved Results</button>
-            </div>
+            <h3>Persistence &amp; Data <span class="tag tag-muted" style="vertical-align:middle;margin-left:6px">Storage &amp; Backup</span></h3>
+            <p class="help-text"><strong>Purpose:</strong> Global storage defaults, backup/restore, and cleanup for <code>state.json</code>. <em>Explicit Baselines</em> (via <strong>Set Baseline</strong>) and per-site <strong>Load previous list on startup</strong> toggles always persist independently.</p>
+
+            <fieldset class="group-box">
+              <legend>Global Storage Defaults</legend>
+              <div class="check-grid">
+                <label class="check-row"><input id="setPersistResults" type="checkbox" /> Remember last scan list globally <span class="check-hint">(fallback for Default &amp; profiles without per-site Load Last)</span></label>
+                <label class="check-row"><input id="setPersistEvents" type="checkbox" /> Save change-event log history across restarts</label>
+                <label class="check-row"><input id="setPersistAnnotations" type="checkbox" checked /> Save aliases, notes, groups, colors &amp; custom types in profile store <span class="check-hint">(<code>state.json</code>)</span></label>
+                <label class="check-row"><input id="setPersistOptions" type="checkbox" checked /> Remember theme, density, column layout &amp; window positions</label>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:10px">
+              <legend>Data File &amp; Backup</legend>
+              <div class="form-row">
+                <label>Profile Store Location</label>
+                <input id="dataPathDisplay" type="text" readonly class="mono" />
+              </div>
+              <div class="form-actions" style="flex-wrap:wrap">
+                <button id="openDataDirBtn" class="btn">Open Data Folder</button>
+                <button id="exportBackupBtn" class="btn">Export Backup JSON…</button>
+                <button id="importBackupBtn" class="btn">Import Backup JSON…</button>
+              </div>
+            </fieldset>
+
+            <fieldset class="group-box" style="margin-top:10px">
+              <legend>Cleanup</legend>
+              <div class="form-actions" style="align-items:center;flex-wrap:wrap;gap:10px">
+                <button id="clearResultsBtn" class="btn">Clear Last Scans &amp; Events</button>
+                <span class="tag-muted" style="font-size:11px">Keeps Profiles, Baselines, Named Snapshots, Device Labels &amp; Fingerprints intact.</span>
+              </div>
+            </fieldset>
           </div>
 
           <!-- OUI Database -->

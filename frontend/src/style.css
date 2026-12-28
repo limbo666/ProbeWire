@@ -3331,3 +3331,38 @@ tr.row-parked td {
   .snap-cmp-body { grid-template-columns: 1fr; grid-template-rows: 170px 1fr; }
   .snap-cmp-list-pane { border-right: none; border-bottom: 1px solid var(--border); }
 }
+
+/* Drag-Resizable Monitor Table Columns (persistent widths) */
+#view-monitor .data-grid thead th {
+  position: sticky;
+  top: 0;
+  overflow: visible;
+}
+#view-monitor .data-grid.has-col-widths {
+  table-layout: fixed;
+}
+#view-monitor .data-grid.has-col-widths td,
+#view-monitor .data-grid.has-col-widths th {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 6;
+  user-select: none;
+}
+.col-resize-handle:hover,
+.col-resize-handle.is-resizing {
+  background: var(--accent);
+  opacity: 0.7;
+}
+body.is-col-resizing,
+body.is-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}

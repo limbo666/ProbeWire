@@ -99,7 +99,17 @@ func DiscoverSSDP(ctx context.Context, listenFor time.Duration) map[string]SSDPR
 		mu sync.Mutex
 		wg sync.WaitGroup
 	)
-	client := &http.Client{Timeout: 700 * time.Millisecond}
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: (&net.Dialer{
+			Timeout: 500 * time.Millisecond,
+		}).DialContext,
+	}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   700 * time.Millisecond,
+	}
 
 	for ip, res := range raw {
 		if res.Location == "" || ctx.Err() != nil {

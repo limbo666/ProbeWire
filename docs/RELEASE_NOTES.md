@@ -1,22 +1,26 @@
-# ProbeWire v1.3.1 — Baselines, Named Snapshots & Startup Automation
+# ProbeWire v1.3.2 — Stability Hardening, Temp-to-Site & Resizable Columns
 
-Extract `probewire-v1.3.1-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required.
+Extract `probewire-v1.3.2-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required.
 
 ---
 
-## What's New in v1.3.1
+## What's New in v1.3.2
 
-### 1. Authoritative Baseline vs. On-Demand Named Snapshots
-- **`Set Baseline`** persists the active profile's Baseline separately (`baselines`), and **only the Baseline is restored automatically on next launch** (falling back to last snapshot only if no explicit Baseline exists yet).
-- **`Save Snapshot`** (right beside `Set Baseline`) saves up to 30 named on-demand snapshots per profile without touching your Baseline.
-- **`Snapshots…`** opens the dedicated **`Snapshots vs. Baseline`** comparison window: compare any saved snapshot (or *Current Live Scan*) against the active Baseline, filter diffs, rename/delete snapshots, export CSV/JSON, or explicitly **`Overwrite Baseline…`**.
+### 1. Watch Mode Stability Hardening & Built-In Crash Log
+- **Fixed SSDP / UPnP keep-alive socket leaks** (`DisableKeepAlives: true` + `defer tr.CloseIdleConnections()`) to stop socket/goroutine buildup during long continuous Watch runs.
+- **Capped corner-popup OS threads** at `5` concurrent popups so alert bursts can never exhaust threads/HWNDs.
+- **Atomic `state.json` writes** (`.tmp` + `os.Rename`) to prevent corruption on unexpected crashes.
+- **Crash-safe Go panic logger (`probewire-crash.log`):** GUI builds now capture full Go stack traces right beside `state.json` (`main`, `StartScan`, `StartMonitor`) plus a nil-context guard in `emitMonitorStatus()`.
 
-### 2. Per-Site Startup Restore, Auto-Scan & Previous Results Banner
-- Every Network Profile now has independent **`Load previous list on startup`** and **`Auto-scan on startup`** toggles inside **Options → Network Profiles** (and when creating a profile), working even when global *Save Scan Results* is off.
-- When showing restored data, a clear amber **`PREVIOUS RESULTS`** banner appears below the operations strip showing the profile name, saved timestamp, age, and a **`Refresh Scan Now`** button.
+### 2. `+ Save Current as New Site…` (from the `SITE` Dropdown)
+- Convert **`Default (Temp)`** (or any active workspace) directly into a named site profile in one click — optionally copying device names, colors, types, notes, and IP history, locking current online hosts as its authoritative Baseline, and setting per-site startup restore & auto-scan.
 
-### 3. Auto-Start Watch Mode on Launch
-- New **`Auto-start Watch Mode on launch`** checkbox in **Options → General → Startup** uses your previously saved interval, scan depth, targets, grace cycles, and Event Actions — pairs seamlessly with **Start with Windows (`--tray`)** and honors *Only auto-scan / auto-watch saved or named networks*.
+### 3. Drag-Resizable Monitor Columns (Persistent Widths)
+- Drag any Monitor column header's right edge to resize (`44px–640px`), persisted automatically across restarts in `columnWidths`.
+- Double-click a column edge to reset that column, or click **Reset** inside **`Columns ▾`** to reset order, visibility, and all widths.
+
+### 4. Reorganized Options Pages (Zero Overlap)
+- **Network Profiles** (`Workspaces`), **Network Fingerprints** (`Auto-Detect`), and **Persistence & Data** (`Storage & Backup`) now have distinct responsibilities, clear backing-file labels (`state.json` vs `probewire-fingerprints.json`), separated **`Update Active Profile`**, and safer **`Clear Last Scans & Events`** wording.
 
 ---
 
@@ -24,6 +28,6 @@ Extract `probewire-v1.3.1-windows-amd64.zip` to any folder and run **`probewire.
 
 - **Verify archive checksum (PowerShell):**
   ```powershell
-  Get-FileHash .\probewire-v1.3.1-windows-amd64.zip -Algorithm SHA256
+  Get-FileHash .\probewire-v1.3.2-windows-amd64.zip -Algorithm SHA256
   ```
 - **Full Guide:** see `docs/USER_GUIDE.md` inside the ZIP or in the repository.

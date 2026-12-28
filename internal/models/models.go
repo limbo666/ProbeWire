@@ -328,8 +328,9 @@ type AppSettings struct {
 	ScanOnStartup          bool          `json:"scanOnStartup"`           // Automatically run a LAN scan when ProbeWire starts
 	WatchOnStartup         bool          `json:"watchOnStartup,omitempty"` // Automatically start continuous Watch Mode on launch (with saved settings)
 	ScanOnStartupKnownOnly bool          `json:"scanOnStartupKnownOnly"`  // Only auto-scan when matched to a saved/kept network fingerprint
-	ColumnOrder            []string      `json:"columnOrder,omitempty"`   // Custom Monitor table column order
-	HiddenColumns          []string      `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs
+	ColumnOrder            []string          `json:"columnOrder,omitempty"`   // Custom Monitor table column order
+	HiddenColumns          []string          `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs
+	ColumnWidths           map[string]int    `json:"columnWidths,omitempty"`  // Custom Monitor table column widths (px)
 	HiddenCtxItems         []string          `json:"hiddenCtxItems,omitempty"` // Hidden host right-click menu item IDs
 	InspectorDisabled      bool              `json:"inspectorDisabled,omitempty"` // Keep Details pane closed on row click until re-enabled
 	LastAdapterID          string            `json:"lastAdapterId,omitempty"`  // Remembered "Name|IP" selection

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.1-0e639c" alt="Version 1.3.1" />
+  <img src="https://img.shields.io/badge/version-1.3.2-0e639c" alt="Version 1.3.2" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,12 @@
 
 ---
 
-## Key Features (v1.3.1)
+## Key Features (v1.3.2)
+
+- **Watch Mode Stability Hardening & Panic Logging:** fixed SSDP/UPnP keep-alive socket leaks, capped concurrent corner-popup OS threads, switched `state.json` writes to atomic temp+rename, added nil-context guards, and added crash-safe Go stack logging to **`probewire-crash.log`**.
+- **Convert `Default (Temp)` to New Site (`+ Save Current as New Site…`):** create a named site directly from the top **`SITE`** dropdown while copying device labels, colors, types, IP history, Baseline & startup rules.
+- **Drag-Resizable Columns (Persistent Widths):** drag any Monitor column edge to resize (`44–640px`, saved across restarts; double-click edge to reset).
+- **Reorganized Options Pages:** clearly separated **Network Profiles** (`Workspaces`), **Network Fingerprints** (`Auto-Detect`), and **Persistence & Data** (`Storage & Backup`) with zero overlapping wording.
 
 - **Authoritative Baseline, On-Demand Snapshots & Startup Controls:**
   - **`Set Baseline`** persists per-profile Baselines separately so only the Baseline restores automatically on launch (with a clear **`PREVIOUS RESULTS`** amber banner + **`Refresh Scan Now`**).

@@ -266,6 +266,58 @@ func (a *App) SaveProfile(p models.NetworkProfile) (models.NetworkProfile, error
 	return saved, nil
 }
 
+// ConvertCurrentToNewProfile creates a new named site profile from the current workspace
+// (optionally copying device annotations/IP history and locking current hosts as Baseline),
+// then switches to it immediately.
+func (a *App) ConvertCurrentToNewProfile(p models.NetworkProfile, copyAnnotations bool, setBaseline bool) (models.NetworkProfile, error) {
+	srcPID := a.engine.GetSettings().ActiveProfileID
+	if srcPID == "" {
+		srcPID = "default"
+	}
+	p.ID = "" // force brand-new unique site ID
+	saved, err := a.engine.Store.SaveProfile(p)
+	if err != nil {
+		return saved, err
+	}
+	if copyAnnotations {
+		_ = a.engine.Store.CloneProfileData(srcPID, saved.ID)
+	}
+	a.mu.Lock()
+	cur := a.lastScan
+	cur.Hosts = append([]models.Host(nil), a.lastScan.Hosts...)
+	a.mu.Unlock()
+	if len(cur.Hosts) > 0 {
+		if setBaseline {
+			var online []models.Host
+			for _, h := range cur.Hosts {
+				if !h.Parked && h.MonitorState != "offline" {
+					h.MonitorState = "baseline"
+					h.MissedCount = 0
+					h.LastChange = ""
+					online = append(online, h)
+				}
+			}
+			if len(online) > 0 {
+				base := cur
+				base.Hosts = online
+				base.FoundHosts = len(online)
+				base.FinishedAt = time.Now()
+				_ = a.engine.Store.SaveBaseline(saved.ID, base)
+			}
+		}
+		if saved.LoadLastOnStartup || a.engine.GetSettings().PersistResults {
+			_ = a.engine.Store.SaveSnapshot(saved.ID, cur)
+		}
+	}
+	if err := a.engine.Store.SetActiveProfile(saved.ID); err != nil {
+		return saved, err
+	}
+	a.tracker.SetConfig(saved.Monitor)
+	a.restoreActiveProfileSession()
+	a.emitMonitorStatus()
+	return saved, nil
+}
+
 // DeleteProfile removes a custom Network Profile and its isolated data.
 func (a *App) DeleteProfile(id string) error {
 	if err := a.engine.Store.DeleteProfile(id); err != nil {
@@ -701,7 +753,9 @@ func (a *App) emitMonitorStatus() {
 	if a.trayIcon != nil {
 		a.trayIcon.UpdateTooltip(a.traySnapshot().Tooltip)
 	}
-	wailsRuntime.EventsEmit(a.ctx, "monitor:status", st)
+	if a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "monitor:status", st)
+	}
 }
 
 func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamPreliminary bool) (models.ScanSummary, []models.Host, []models.ChangeEvent, error) {
@@ -819,6 +873,14 @@ func (a *App) StartScan(cfg models.ScanConfig) error {
 	_ = a.engine.SaveSettings(settings)
 
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				diag.LogPanic(a.engine.Store.Dir(), "StartScan", r)
+				if a.ctx != nil {
+					wailsRuntime.EventsEmit(a.ctx, "scan:error", fmt.Sprintf("Internal error: %v (logged to probewire-crash.log)", r))
+				}
+			}
+		}()
 		// Always stream hosts gradually in Phase 1 & Phase 2; frontend merges live fields
 		// over existing rows without wiping annotations or monitor states until scan:done.
 		summary, _, _, err := a.runSingleSweep(a.ctx, cfg, true)
@@ -875,6 +937,12 @@ func (a *App) StartMonitor(cfg models.ScanConfig, monCfg models.MonitorConfig) e
 
 	go func() {
 		defer func() {
+			if r := recover(); r != nil {
+				diag.LogPanic(a.engine.Store.Dir(), "StartMonitor", r)
+				if a.ctx != nil {
+					wailsRuntime.EventsEmit(a.ctx, "scan:error", fmt.Sprintf("Watch internal error: %v (logged to probewire-crash.log)", r))
+				}
+			}
 			a.mu.Lock()
 			a.monitoring = false
 			a.cancelMonitor = nil

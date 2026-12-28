@@ -171,7 +171,7 @@ func acquireSlot() int {
 			return i
 		}
 	}
-	return 0
+	return -1 // capped: skip spawning unbounded OS threads during alert bursts
 }
 
 func releaseSlot(slot int) {
@@ -384,6 +384,10 @@ func ShowPopup(ev models.ChangeEvent, corner string, durationSec int, theme stri
 		defer runtime.UnlockOSThread()
 
 		slot := acquireSlot()
+		if slot < 0 {
+			ready <- nil
+			return
+		}
 		defer releaseSlot(slot)
 
 		var wa rect

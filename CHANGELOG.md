@@ -2,6 +2,16 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.3.2] - 2026-12-28
+### Stability & Options Cleanup
+- Fixed keep-alive HTTP socket leak inside SSDP/UPnP discovery (`ssdp.go`, `upnp.go`) by setting `DisableKeepAlives: true` and `defer tr.CloseIdleConnections()`.
+- Capped concurrent native corner-popup OS threads at `maxPopupSlots` (`5`) in `popup_windows.go` to prevent thread/HWND exhaustion during alert bursts.
+- Made `store.saveLocked()` atomic (write `.tmp` + `os.Rename`) so `state.json` cannot be truncated on crash.
+- Added nil-context guard in `emitMonitorStatus()` and crash-safe panic logging (`probewire-crash.log` via `internal/diag/crashlog.go`) on `main`, `StartScan`, and `StartMonitor`.
+- Reorganized **Network Profiles** (`Workspaces`), **Network Fingerprints** (`Auto-Detect`), and **Persistence & Data** (`Storage & Backup`) to eliminate overlapping descriptions, misleading `setPersistResults` copy, duplicate tip box, and ambiguous button placement.
+- **Create New Site from `SITE` Dropdown (`+ Save Current as New Site…`):** convert `Default (Temp)` (or any active workspace) directly into a named site profile in one click — optionally copying device names/colors/types/notes/IP history, locking current online hosts as Baseline, and setting per-site startup restore & auto-scan.
+- **Drag-Resizable Monitor Columns (Persistent Widths):** drag any column header's right edge (`col-resize`) to resize (`44–640px`, saved across restarts in `columnWidths`); double-click an edge to reset that column's width, or click **Reset** in **`Columns ▾`** to reset order, visibility & widths.
+
 ## [1.3.1] - 2026-12-28
 ### Added & Fixed
 - **Per-Site Startup Restore & Auto-Scan + Clear Previous Results Banner:**

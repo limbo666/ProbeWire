@@ -399,6 +399,14 @@ function renderProfilesUI() {
     o.textContent = displayProfileName(p);
     sel.appendChild(o);
   }
+  const sep = document.createElement('option');
+  sep.disabled = true;
+  sep.textContent = '──────────────';
+  sel.appendChild(sep);
+  const addOpt = document.createElement('option');
+  addOpt.value = '__new_site__';
+  addOpt.textContent = '+ Save Current as New Site…';
+  sel.appendChild(addOpt);
   sel.value = state.settings.activeProfileId || 'default';
   const active = activeProfileObj();
   el('statusProfile').textContent = `Profile: ${active.name}`;
@@ -1715,14 +1723,81 @@ function renderColumnsPanel() {
 function renderTableHeader(cols) {
   const tr = el('hostTableHeadRow');
   if (!tr) return;
+  const widths = state.settings?.columnWidths || {};
+  const hasWidths = Object.keys(widths).length > 0;
+  tr.closest('table')?.classList.toggle('has-col-widths', hasWidths);
   tr.innerHTML = cols.map((c) => {
     const classes = [c.sort ? 'sortable' : '', c.cls || ''];
     if (c.sort && c.sort === state.sortKey) classes.push(state.sortAsc ? 'sort-asc' : 'sort-desc');
-    return `<th data-col-id="${c.id}" ${c.sort ? `data-sort="${c.sort}"` : ''} class="${classes.filter(Boolean).join(' ')}" draggable="true" title="${esc(c.title ? `${c.title} — drag to reorder` : 'Click to sort • Drag to reorder • Right-click for Columns')}">${esc(c.label)}</th>`;
+    const w = Number(widths[c.id]) || 0;
+    const wStyle = w > 0 ? `style="width:${w}px;min-width:${w}px"` : '';
+    return `<th data-col-id="${c.id}" ${c.sort ? `data-sort="${c.sort}"` : ''} ${wStyle} class="${classes.filter(Boolean).join(' ')}" draggable="true" title="${esc(c.title ? `${c.title} — drag edge to resize, drag header to reorder` : 'Click to sort • Drag edge to resize • Drag header to reorder • Right-click for Columns')}">${esc(c.label)}<span class="col-resize-handle" data-resize-col="${c.id}" title="Drag to resize (double-click to reset width)"></span></th>`;
   }).join('');
+
+  let justResized = false;
+  tr.querySelectorAll('.col-resize-handle').forEach((handle) => {
+    handle.addEventListener('click', (e) => e.stopPropagation());
+    handle.addEventListener('dblclick', async (e) => {
+      e.stopPropagation();
+      const id = handle.dataset.resizeCol;
+      if (state.settings?.columnWidths && id in state.settings.columnWidths) {
+        delete state.settings.columnWidths[id];
+        renderTable();
+        try { await getApp()?.SaveSettings(state.settings); } catch {}
+      }
+    });
+    handle.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const id = handle.dataset.resizeCol;
+      const th = handle.closest('th');
+      if (!th) return;
+      th.draggable = false;
+      const startX = e.clientX;
+      const startW = th.getBoundingClientRect().width;
+      let curW = Math.round(startW);
+      handle.classList.add('is-resizing');
+      document.body.classList.add('is-col-resizing');
+      // Switch table to fixed layout seamlessly while preserving current rendered column widths.
+      const table = th.closest('table');
+      if (table && !table.classList.contains('has-col-widths')) {
+        if (!state.settings.columnWidths) state.settings.columnWidths = {};
+        tr.querySelectorAll('th').forEach((oth) => {
+          const oid = oth.dataset.colId;
+          const ow = Math.round(oth.getBoundingClientRect().width);
+          if (oid && ow > 0) {
+            state.settings.columnWidths[oid] = ow;
+            oth.style.width = `${ow}px`;
+            oth.style.minWidth = `${ow}px`;
+          }
+        });
+        table.classList.add('has-col-widths');
+      }
+      const onMove = (ev) => {
+        curW = Math.max(44, Math.min(640, Math.round(startW + (ev.clientX - startX))));
+        th.style.width = `${curW}px`;
+        th.style.minWidth = `${curW}px`;
+      };
+      const onUp = async () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        handle.classList.remove('is-resizing');
+        document.body.classList.remove('is-col-resizing');
+        th.draggable = true;
+        justResized = true;
+        setTimeout(() => { justResized = false; }, 120);
+        if (!state.settings.columnWidths) state.settings.columnWidths = {};
+        state.settings.columnWidths[id] = curW;
+        try { await getApp()?.SaveSettings(state.settings); } catch {}
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  });
 
   tr.querySelectorAll('th').forEach((th) => {
     th.addEventListener('click', () => {
+      if (justResized) return;
       const k = th.dataset.sort;
       if (!k) return;
       if (state.sortKey === k) state.sortAsc = !state.sortAsc; else { state.sortKey = k; state.sortAsc = true; }
@@ -3373,11 +3448,64 @@ function bindEvents() {
       closeParkModal();
       el('snapSaveModal')?.classList.add('hidden');
       el('snapCmpModal')?.classList.add('hidden');
+      el('newSiteModal')?.classList.add('hidden');
       el('columnsPanel')?.classList.add('hidden');
     }
   });
 
-  el('netProfileSelect').addEventListener('change', () => handleSwitchProfile(el('netProfileSelect').value));
+  const openNewSiteModal = () => {
+    const fp = state.activeFP;
+    const suggested = fp?.name || (el('targetsInput')?.value.trim() ? `Site ${el('targetsInput').value.trim().split(',')[0].trim()}` : '');
+    el('nsNameInput').value = suggested;
+    el('nsTargetsInput').value = el('targetsInput')?.value.trim() || '';
+    el('nsDescInput').value = fp?.notes || '';
+    el('nsCopyLabelsChk').checked = true;
+    el('nsSetBaselineChk').checked = state.hosts.size > 0;
+    el('nsLoadLastChk').checked = true;
+    el('nsAutoScanChk').checked = false;
+    el('newSiteModal').classList.remove('hidden');
+    el('nsNameInput').focus();
+    el('nsNameInput').select();
+  };
+  el('nsCloseBtn')?.addEventListener('click', () => el('newSiteModal').classList.add('hidden'));
+  el('nsCancelBtn')?.addEventListener('click', () => el('newSiteModal').classList.add('hidden'));
+  el('nsSaveBtn')?.addEventListener('click', async () => {
+    const name = el('nsNameInput').value.trim();
+    if (!name) return toast('Enter a site name', 2400);
+    const sc = readScanConfig();
+    const mc = readMonitorConfig();
+    try {
+      const saved = await getApp()?.ConvertCurrentToNewProfile({
+        name,
+        description: el('nsDescInput').value.trim(),
+        adapterName: sc.adapterName,
+        targets: el('nsTargetsInput').value.trim() || sc.targets,
+        exclude: sc.exclude,
+        scanProfile: sc.profile,
+        portPreset: sc.portPreset,
+        customPorts: sc.customPorts,
+        timeoutMs: sc.timeoutMs,
+        retries: sc.retries,
+        concurrency: sc.concurrency,
+        loadLastOnStartup: !!el('nsLoadLastChk').checked,
+        autoScanOnStartup: !!el('nsAutoScanChk').checked,
+        monitor: mc
+      }, !!el('nsCopyLabelsChk').checked, !!el('nsSetBaselineChk').checked);
+      el('newSiteModal').classList.add('hidden');
+      await loadProfilesAndSession();
+      toast(`Created & switched to site "${saved.name}"`, 3000);
+    } catch (e) { toast(`Create site failed: ${e}`, 3500); }
+  });
+
+  el('netProfileSelect').addEventListener('change', () => {
+    const val = el('netProfileSelect').value;
+    if (val === '__new_site__') {
+      el('netProfileSelect').value = state.settings.activeProfileId || 'default';
+      openNewSiteModal();
+      return;
+    }
+    handleSwitchProfile(val);
+  });
   el('adapterSelect').addEventListener('change', handleAdapterSelectionChange);
   el('adapterSubnetsBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -4171,7 +4299,7 @@ function bindEvents() {
   el('columnsBtn')?.addEventListener('click', (e) => { e.stopPropagation(); openColumnsPanel(el('columnsBtn')); });
   el('columnsPanel')?.addEventListener('click', (e) => e.stopPropagation());
   el('colCloseBtn')?.addEventListener('click', () => el('columnsPanel')?.classList.add('hidden'));
-  el('colResetBtn')?.addEventListener('click', () => saveColumnPrefs([], []));
+  el('colResetBtn')?.addEventListener('click', () => { state.settings.columnWidths = {}; saveColumnPrefs([], []); });
 
   // Close-to-tray confirmation modal
   const closeCC = () => el('closeConfirmModal')?.classList.add('hidden');

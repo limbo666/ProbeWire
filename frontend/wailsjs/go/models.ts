@@ -514,6 +514,7 @@ export namespace models {
 	    scanOnStartupKnownOnly: boolean;
 	    columnOrder?: string[];
 	    hiddenColumns?: string[];
+	    columnWidths?: Record<string, number>;
 	    hiddenCtxItems?: string[];
 	    inspectorDisabled?: boolean;
 	    lastAdapterId?: string;
@@ -550,6 +551,7 @@ export namespace models {
 	        this.scanOnStartupKnownOnly = source["scanOnStartupKnownOnly"];
 	        this.columnOrder = source["columnOrder"];
 	        this.hiddenColumns = source["hiddenColumns"];
+	        this.columnWidths = source["columnWidths"];
 	        this.hiddenCtxItems = source["hiddenCtxItems"];
 	        this.inspectorDisabled = source["inspectorDisabled"];
 	        this.lastAdapterId = source["lastAdapterId"];

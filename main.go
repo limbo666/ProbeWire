@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/probewire/probewire/internal/diag"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -28,6 +29,11 @@ func main() {
 	startHidden := hasTrayFlag(os.Args[1:])
 
 	app := NewApp()
+	defer func() {
+		if r := recover(); r != nil {
+			diag.LogPanic(app.engine.Store.Dir(), "main", r)
+		}
+	}()
 
 	err := wails.Run(&options.App{
 		Title:            "ProbeWire",

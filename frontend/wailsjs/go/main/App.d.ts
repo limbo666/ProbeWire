@@ -40,6 +40,8 @@ export function CompareNamedSnapshotWithBaseline(arg1:string):Promise<diff.Repor
 
 export function CompareSnapshotFiles(arg1:string,arg2:string):Promise<diff.Report>;
 
+export function ConvertCurrentToNewProfile(arg1:models.NetworkProfile,arg2:boolean,arg3:boolean):Promise<models.NetworkProfile>;
+
 export function DefaultConfig():Promise<models.ScanConfig>;
 
 export function DeleteFingerprint(arg1:string):Promise<void>;

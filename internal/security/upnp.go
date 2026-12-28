@@ -98,7 +98,14 @@ func QueryUPnPLocation(ctx context.Context, location string, timeout time.Durati
 		Location: location,
 		Mappings: []PortMapping{},
 	}
-	cli := &http.Client{Timeout: timeout}
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: (&net.Dialer{
+			Timeout: timeout,
+		}).DialContext,
+	}
+	defer tr.CloseIdleConnections()
+	cli := &http.Client{Transport: tr, Timeout: timeout}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
 		rep.Note = err.Error()

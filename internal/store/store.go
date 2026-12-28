@@ -177,14 +177,24 @@ func (s *Store) normalizeState(st *diskState) {
 }
 
 func (s *Store) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(s.state, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, data, 0o644)
+	// Atomic temp-file write + rename prevents truncated/corrupt state.json during unexpected crashes.
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		_ = os.Remove(tmp)
+		return os.WriteFile(s.path, data, 0o644)
+	}
+	return nil
 }
 
 func (s *Store) Path() string        { return s.path }
@@ -323,6 +333,38 @@ func (s *Store) SetActiveProfile(id string) error {
 		return fmt.Errorf("profile %q not found", id)
 	}
 	s.state.Settings.ActiveProfileID = id
+	return s.saveLocked()
+}
+
+// CloneProfileData copies device annotations and per-IP history from srcProfileID to dstProfileID
+// (used when converting Default (Temp) into a named site profile without losing user labels/colors/types).
+func (s *Store) CloneProfileData(srcProfileID, dstProfileID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if srcProfileID == "" {
+		srcProfileID = DefaultProfileID
+	}
+	if dstProfileID == "" || dstProfileID == srcProfileID {
+		return nil
+	}
+	if srcAnn := s.state.ProfileAnnotations[srcProfileID]; len(srcAnn) > 0 {
+		if s.state.ProfileAnnotations[dstProfileID] == nil {
+			s.state.ProfileAnnotations[dstProfileID] = make(map[string]models.HostAnnotation, len(srcAnn))
+		}
+		for k, v := range srcAnn {
+			s.state.ProfileAnnotations[dstProfileID][k] = v
+		}
+	}
+	if srcHist := s.state.ProfileIPHistory[srcProfileID]; len(srcHist) > 0 {
+		if s.state.ProfileIPHistory[dstProfileID] == nil {
+			s.state.ProfileIPHistory[dstProfileID] = make(map[string]models.IPRecord, len(srcHist))
+		}
+		for ip, rec := range srcHist {
+			cp := rec
+			cp.History = append([]models.IPDeviceEntry(nil), rec.History...)
+			s.state.ProfileIPHistory[dstProfileID][ip] = cp
+		}
+	}
 	return s.saveLocked()
 }
 
