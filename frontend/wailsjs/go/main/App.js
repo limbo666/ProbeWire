@@ -34,6 +34,10 @@ export function ClearEvents() {
   return window['go']['main']['App']['ClearEvents']();
 }
 
+export function ClearIPHistory(arg1) {
+  return window['go']['main']['App']['ClearIPHistory'](arg1);
+}
+
 export function ClearSavedResults() {
   return window['go']['main']['App']['ClearSavedResults']();
 }
@@ -68,6 +72,10 @@ export function DetectCurrentFingerprint(arg1) {
 
 export function DiscoverSwitchTopology(arg1, arg2) {
   return window['go']['main']['App']['DiscoverSwitchTopology'](arg1, arg2);
+}
+
+export function EnrichRemoteMACsFromRouter(arg1, arg2) {
+  return window['go']['main']['App']['EnrichRemoteMACsFromRouter'](arg1, arg2);
 }
 
 export function ExportBackup() {
@@ -144,6 +152,10 @@ export function GetFingerprintAutoMatch() {
 
 export function GetFingerprintPath() {
   return window['go']['main']['App']['GetFingerprintPath']();
+}
+
+export function GetIPHistory(arg1) {
+  return window['go']['main']['App']['GetIPHistory'](arg1);
 }
 
 export function GetInitialSession() {
@@ -306,8 +318,16 @@ export function SetFingerprintKeep(arg1, arg2) {
   return window['go']['main']['App']['SetFingerprintKeep'](arg1, arg2);
 }
 
+export function SetHostParked(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['SetHostParked'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function SetHostUplink(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SetHostUplink'](arg1, arg2, arg3, arg4);
+}
+
+export function SetIPShared(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetIPShared'](arg1, arg2, arg3);
 }
 
 export function ShowAndFocus() {

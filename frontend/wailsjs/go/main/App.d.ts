@@ -26,6 +26,8 @@ export function ClearAllFingerprints():Promise<void>;
 
 export function ClearEvents():Promise<void>;
 
+export function ClearIPHistory(arg1:string):Promise<void>;
+
 export function ClearSavedResults():Promise<void>;
 
 export function ClearUnkeptFingerprints():Promise<number>;
@@ -43,6 +45,8 @@ export function DeleteProfile(arg1:string):Promise<void>;
 export function DetectCurrentFingerprint(arg1:string):Promise<netfp.Detected>;
 
 export function DiscoverSwitchTopology(arg1:string,arg2:string):Promise<number>;
+
+export function EnrichRemoteMACsFromRouter(arg1:string,arg2:string):Promise<number>;
 
 export function ExportBackup():Promise<string>;
 
@@ -81,6 +85,8 @@ export function GetEvents():Promise<Array<models.ChangeEvent>>;
 export function GetFingerprintAutoMatch():Promise<boolean>;
 
 export function GetFingerprintPath():Promise<string>;
+
+export function GetIPHistory(arg1:string):Promise<models.IPRecord>;
 
 export function GetInitialSession():Promise<models.ScanSummary>;
 
@@ -162,7 +168,11 @@ export function SetFingerprintAutoMatch(arg1:boolean):Promise<void>;
 
 export function SetFingerprintKeep(arg1:string,arg2:boolean):Promise<void>;
 
+export function SetHostParked(arg1:string,arg2:string,arg3:boolean,arg4:string,arg5:boolean):Promise<void>;
+
 export function SetHostUplink(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function SetIPShared(arg1:string,arg2:boolean,arg3:string):Promise<void>;
 
 export function ShowAndFocus():Promise<void>;
 

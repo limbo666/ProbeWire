@@ -24,6 +24,7 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 
 	header := []string{
 		"IP",
+		"Subnet",
 		"MAC",
 		"RandomizedMAC",
 		"DuplicateMAC",
@@ -76,6 +77,7 @@ func ToCSV(hosts []models.Host) ([]byte, error) {
 		}
 		row := []string{
 			h.IP,
+			h.Subnet,
 			h.MAC,
 			strconv.FormatBool(h.RandomizedMAC),
 			strconv.FormatBool(h.DuplicateMAC),

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1.1-0e639c" alt="Version 1.1.1" />
+  <img src="https://img.shields.io/badge/version-1.2.0-0e639c" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,16 @@
 
 ---
 
-## Key Features (v1.1.1)
+## Key Features (v1.2.0)
+
+- **Multi-Subnet Management Pack** *(auto-hidden on single-subnet LANs)*:
+  - Combined monitoring across multiple routed subnets or VLANs (e.g. `192.168.0.0/24, 192.168.126.0/24, 10.10.10.0/24`) with clickable **per-subnet summary pills** (`All`, `192.168.0.0/24 (42/45)`, …), auto-shown **`Subnet`** column, multi-select **`Filters ▾ → Subnet`**, persistent **`Group by Subnet`** headers, and multi-segment **Topology** buses (`LAN <subnet>`).
+  - Pure-Go read-only **SNMP Router ARP (`ipNetToMediaPhysAddress`)** enrichment (`Tools → SNMP Query` & CLI `snmp <router-ip> --arp`) to fill real MAC addresses and IEEE vendors on remote routed subnets.
+- **Temporarily Removed (`TEMP`) Known Devices & Shared / Test IP History:**
+  - Mark known unplugged devices as **`TEMP`** (hidden by default behind a `TEMP: N (hidden)` pill) with zero offline spam and an automatic **`HOST_RETURNED`** alert when they come back.
+  - Track up to **12** rotating devices per IP (**`HIST N`** / **`TEST N`** pill + **Inspector → Overview** table) and silence `MAC_CHANGED` alert spam on workbench/test IPs.
+- **15 Color Tags + Gradual Live Streaming + Clean Cancel & Profile Isolation:**
+  - Expanded 15-color palette, gradual live discovery streaming on every scan/Watch cycle, zero false `MISS`/`OFFLINE` when stopping a scan mid-run, and hardened annotation persistence across restarts, DHCP IP changes, and profile switches.
 
 - **Automatic Network Switch & Profile Isolation:** switching from a saved network (e.g., `Starlink`) to a different fingerprint immediately clears stale state, steps mismatched saved profiles back to `Default (Ad-hoc)` (or the matching profile), and isolates annotations to prevent cross-network poisoning.
 - **Persistent Details Pane Toggle (`Details: On / Off`):** closing the Host Inspector (`×`) keeps it closed across row clicks and restarts until re-enabled from the toolbar, **Options… → General**, or right-click menu.

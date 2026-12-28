@@ -321,8 +321,17 @@ func (m *Manager) SaveDeviceAnnotation(fpID string, ann models.HostAnnotation) e
 	if rec.Devices == nil {
 		rec.Devices = make(map[string]models.HostAnnotation)
 	}
+	if prev, exists := rec.Devices[ann.Key]; exists {
+		if ann.ObservedName == "" {
+			ann.ObservedName = prev.ObservedName
+		}
+		if ann.UplinkParent == "" && ann.UplinkPort == "" {
+			ann.UplinkParent = prev.UplinkParent
+			ann.UplinkPort = prev.UplinkPort
+		}
+	}
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" {
 		delete(rec.Devices, ann.Key)
 	} else {
 		rec.Devices[ann.Key] = ann
@@ -341,7 +350,7 @@ func (m *Manager) ApplyAnnotations(fpID string, h *models.Host) bool {
 	if !ok || len(rec.Devices) == 0 {
 		return false
 	}
-	for _, key := range []string{hostKey(h.MAC, h.IP), "ip:" + h.IP} {
+	for _, key := range []string{hostKey(h.MAC, h.IP), "ip:" + strings.TrimSpace(h.IP)} {
 		if ann, exists := rec.Devices[key]; exists {
 			if ann.Alias != "" {
 				h.Alias = ann.Alias
@@ -357,6 +366,17 @@ func (m *Manager) ApplyAnnotations(fpID string, h *models.Host) bool {
 			}
 			if ann.TypeOverride != "" {
 				h.TypeOverride = ann.TypeOverride
+			}
+			if ann.ObservedName != "" {
+				h.ObservedName = ann.ObservedName
+				if strings.TrimSpace(h.Hostname) == "" {
+					h.Hostname = ann.ObservedName
+					h.NameSource = "remembered"
+				}
+			}
+			if ann.UplinkParent != "" || ann.UplinkPort != "" {
+				h.UplinkParent = ann.UplinkParent
+				h.UplinkPort = ann.UplinkPort
 			}
 			return true
 		}
@@ -437,7 +457,7 @@ func (m *Manager) ClearAll() error {
 }
 
 func hostKey(mac, ip string) string {
-	norm := strings.ToUpper(strings.TrimSpace(mac))
+	norm := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(mac), "-", ":"))
 	if norm != "" && norm != "00:00:00:00:00:00" {
 		return "mac:" + norm
 	}

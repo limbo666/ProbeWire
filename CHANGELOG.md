@@ -2,6 +2,28 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.2.0] - 2026-12-28
+### Added
+- **Multi-Subnet Management Pack (Combined View Across Routed Networks & VLANs):**
+  - **Auto-Shown `Subnet` Column, Multi-Select Filter & `Group by Subnet`:** when hosts span 2+ subnets (e.g. `192.168.0.0/24, 192.168.126.0/24, 10.10.10.0/24`), ProbeWire automatically reveals the **`Subnet`** column (configurable in `Columns ▾`), a **`Subnet`** multi-select column inside **`Filters ▾`**, and a persistent **`Group by Subnet`** toggle with flat group header rows (`192.168.126.0/24 — 18 / 20 online`). Single-subnet scans stay completely uncluttered.
+  - **Per-Subnet Summary Pill Strip:** clickable pills (`All (69/74)`, `192.168.0.0/24 (42/45)`, etc.) appear below the operations strip whenever 2+ subnets are loaded, with green/amber status dots for instant filtering.
+  - **Multi-Segment Topology View:** `internal/topology` now creates one labeled `LAN <subnet>` segment bus per distinct subnet (with `online/total` link labels) when hosts span 2+ subnets, keeping single-subnet layouts unchanged.
+  - **Router ARP Table via SNMP (`ipNetToMediaPhysAddress`):** pure-Go read-only `snmp.WalkRouterARP` populates missing MAC addresses, IEEE vendors, and device types on remote routed subnets (`Tools → SNMP Query → Enrich remote MACs via router ARP`, and CLI `probewire-cli snmp <router-ip> --arp`).
+  - **CSV Export & CLI Sync:** `export.ToCSV` now includes the **`Subnet`** column; `probewire-cli scan` prints a compact per-subnet summary when 2+ subnets are discovered; `probewire-cli snmp` adds **`--arp`**.
+- **Expanded Host Color Palette (15 Colors + None):** added `Orange`, `Yellow`, `Lime`, `Teal`, `Sky`, `Indigo`, `Pink`, and `Brown` alongside `Red`, `Amber`, `Green`, `Cyan`, `Blue`, `Purple`, and `Gray` across Monitor swatches, floating picker, right-click menu, `Filters ▾`, Quick-Edit modal, Inspector, and Topology color mode (wrapping cleanly in compact 2-row grids).
+### Fixed
+- **False `MISS` / `OFFLINE` on Sudden Scan Stop:** cancelling a scan or Watch sweep mid-run no longer feeds partial results into `monitor.Tracker.Apply` (guarded in `Tracker.Apply`, `app.runSingleSweep`, CLI `watch`, and frontend `scan:cancelled`), preserving prior host states, `MissedCount`, and reliability percentages with zero false offline alerts.
+- **Annotation Persistence & Rediscovery Hardening:**
+  - Fixed `app.runSingleSweep` `EnrichMeta` ordering so `Store` runs before `NetFP` — previously, a `RememberObservedNames` or `SetHostUplink` stub in `Store` could overwrite and wipe user-saved `Alias`, `Color`, `TypeOverride`, `Group`, or `Notes` from `probewire-fingerprints.json`.
+  - Normalized dash/lowercase MACs in `store.HostKey` and `netfp.hostKey`, and preserved `ObservedName`/`UplinkParent`/`UplinkPort` inside `netfp.SaveDeviceAnnotation`.
+  - Added regression tests `TestCancelledScanDoesNotMarkMissingOrOffline` and `TestAnnotationSurvivesRestartAndRediscoveryOnNewIP`.
+- **Temporarily Removed (`TEMP`) Known Devices & Shared / Test IP History:**
+  - Right-click any known host → **`Mark Temp Removed…`** (optional note + **`Notify when back online`**, default ON). Marked devices are **hidden from the Monitor grid by default** (`TEMP: N (hidden)` pill button appears when parked devices exist), excluded from `Offline`/`Missing` counts, alerts, and reliability drops, preserve all custom tags, and automatically restore + emit **`HOST_RETURNED`** when back online.
+  - Per-IP device history (capped at **12** MACs per IP, isolated per profile) with **`Mark as Shared / Test IP`** toggle to suppress `MAC_CHANGED` alert spam on workbench/testing IPs (logs calm `IP_DEVICE_SWAP` info event instead). Shows a compact clickable **`HIST N`** / **`TEST N`** pill beside the IP and a mini-table in **Inspector → Overview** with **`Clear`** and toggle controls.
+  - Fixed `Columns ▾` button (`ReferenceError: closeHelpPopover is not defined` caused by 374 lines of helpers accidentally nested inside `bindEvents()`) and duplicate `id="fpClearAllBtn"` in `frontend/index.html`.
+  - Fixed millisecond profile-ID collision in `store.SaveProfile`, cross-profile `NetFP` mirroring in `app.SaveAnnotation`, missing `NetFP`/re-classify on `restoreActiveProfileSession`, and snapshot slice mutation in `store.LoadSnapshot`.
+  - Restored gradual live `scan:host` streaming on every `Scan` and `Watch` cycle (merging live fields over existing rows without wiping annotations or monitor states).
+
 ## [1.1.1] - 2026-12-28
 ### Added & Fixed
 - **Automatic Network Switch & Profile Isolation (Prevents Cross-Network Poisoning):** added `reconcileActiveNetwork()` across startup detection, adapter switching, OS network-change hooks, and pre-scan checks. Moving from a saved network (e.g., `Starlink 192.168.1.0/24`) to a different fingerprint (e.g., `192.168.0.0/23` or another named `192.168.1.0/24` site) now immediately clears stale hosts/baseline/SNMP/topology state, switches mismatched saved profiles back to **`Default (Ad-hoc)`** (or the matching saved profile), isolates annotations so saved remarks/colors never leak or overwrite another network, and emits `netfp:switched` with a clear toast.

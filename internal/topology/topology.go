@@ -15,6 +15,7 @@ import (
 type Node struct {
 	ID             string  `json:"id"`
 	IP             string  `json:"ip,omitempty"`
+	Subnet         string  `json:"subnet,omitempty"`
 	MAC            string  `json:"mac,omitempty"`
 	Label          string  `json:"label"`
 	Hostname       string  `json:"hostname,omitempty"`
@@ -81,9 +82,10 @@ type BuildOptions struct {
 
 // Graph is the full topology snapshot returned to GUI & CLI.
 type Graph struct {
-	Label         string `json:"label,omitempty"`
-	CIDR          string `json:"cidr,omitempty"`
-	GatewayIP     string `json:"gatewayIp,omitempty"`
+	Label         string   `json:"label,omitempty"`
+	CIDR          string   `json:"cidr,omitempty"`
+	Subnets       []string `json:"subnets,omitempty"`
+	GatewayIP     string   `json:"gatewayIp,omitempty"`
 	TotalHosts    int    `json:"totalHosts"`
 	OnlineHosts   int    `json:"onlineHosts"`
 	InfraCount    int    `json:"infraCount"`
@@ -131,11 +133,22 @@ func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 	idByMAC := map[string]string{}
 	idByName := map[string]string{}
 	var allHosts []Node
+	subnetSet := map[string]bool{}
+	subnetTotal := map[string]int{}
+	subnetOnline := map[string]int{}
 
 	for _, h := range sorted {
 		g.TotalHosts++
 		if h.Online {
 			g.OnlineHosts++
+		}
+		sub := hostSubnet(h)
+		if sub != "" {
+			subnetSet[sub] = true
+			subnetTotal[sub]++
+			if h.Online {
+				subnetOnline[sub]++
+			}
 		}
 		m := normMAC(h.MAC)
 		dup := h.DuplicateMAC || (m != "" && macCounts[m] > 1)
@@ -146,6 +159,7 @@ func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 		n := Node{
 			ID:             nodeIDForHost(h),
 			IP:             h.IP,
+			Subnet:         sub,
 			MAC:            h.MAC,
 			Label:          displayLabel(h),
 			Hostname:       bestHostname(h),
@@ -318,8 +332,21 @@ func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 		}
 	}
 
-	// Create honest LAN Segment bus only if any host lacks a verified/pinned parent.
+	// Collect distinct sorted subnets (multi-subnet mode triggers at >= 2).
+	distinctSubnets := make([]string, 0, len(subnetSet))
+	for s := range subnetSet {
+		distinctSubnets = append(distinctSubnets, s)
+	}
+	sort.Slice(distinctSubnets, func(i, j int) bool {
+		return compareIP(strings.Split(distinctSubnets[i], "/")[0], strings.Split(distinctSubnets[j], "/")[0]) < 0
+	})
+	g.Subnets = distinctSubnets
+	multiSubnet := len(distinctSubnets) >= 2
+
+	// Create honest LAN Segment bus(es) only for hosts lacking a verified/pinned parent.
 	segID := ""
+	segBySubnet := map[string]string{}
+	needSubnets := map[string]bool{}
 	needSegment := false
 	for _, n := range allHosts {
 		if n.UplinkParent != "" {
@@ -332,9 +359,64 @@ func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 			continue
 		}
 		needSegment = true
-		break
+		if multiSubnet {
+			key := n.Subnet
+			if key == "" {
+				key = "other"
+			}
+			needSubnets[key] = true
+		}
 	}
-	if needSegment && gwNode != nil {
+	if multiSubnet {
+		for _, sub := range distinctSubnets {
+			if !needSubnets[sub] {
+				continue
+			}
+			segNode := Node{
+				ID:         "seg:" + sub,
+				Subnet:     sub,
+				Label:      "LAN " + sub,
+				DeviceType: "segment",
+				Tier:       2,
+				Online:     subnetOnline[sub] > 0,
+				Synthetic:  true,
+			}
+			segBySubnet[sub] = segNode.ID
+			g.Nodes = append(g.Nodes, segNode)
+			if gwNode != nil {
+				g.Edges = append(g.Edges, Edge{
+					From:       gwNode.ID,
+					To:         segNode.ID,
+					Kind:       "infra",
+					Confidence: "logical",
+					Label:      fmt.Sprintf("%d/%d", subnetOnline[sub], subnetTotal[sub]),
+					Source:     "subnet",
+				})
+			}
+		}
+		if needSubnets["other"] {
+			segNode := Node{
+				ID:         "seg:other",
+				Label:      "LAN Segment",
+				DeviceType: "segment",
+				Tier:       2,
+				Online:     g.OnlineHosts > 0,
+				Synthetic:  true,
+			}
+			segBySubnet["other"] = segNode.ID
+			g.Nodes = append(g.Nodes, segNode)
+			if gwNode != nil {
+				g.Edges = append(g.Edges, Edge{
+					From:       gwNode.ID,
+					To:         segNode.ID,
+					Kind:       "infra",
+					Confidence: "logical",
+					Label:      "L2",
+					Source:     "subnet",
+				})
+			}
+		}
+	} else if needSegment && gwNode != nil {
 		segLabel := "LAN Segment"
 		if g.CIDR != "" {
 			segLabel = "LAN " + g.CIDR
@@ -431,6 +513,13 @@ func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 
 		// 4. Honest fallback: logical LAN segment (unknown physical switch port)
 		parentID := segID
+		if multiSubnet {
+			key := n.Subnet
+			if key == "" {
+				key = "other"
+			}
+			parentID = segBySubnet[key]
+		}
 		if parentID == "" && gwNode != nil {
 			parentID = gwNode.ID
 		}
@@ -474,6 +563,17 @@ func BuildWithOptions(hosts []models.Host, opts BuildOptions) Graph {
 
 func normMAC(m string) string {
 	return strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(m), "-", ":"))
+}
+
+func hostSubnet(h models.Host) string {
+	if s := strings.TrimSpace(h.Subnet); s != "" {
+		return s
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(h.IP))
+	if err == nil && addr.Is4() {
+		return netip.PrefixFrom(addr, 24).Masked().String()
+	}
+	return ""
 }
 
 func firstNonEmpty(vals ...string) string {

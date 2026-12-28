@@ -136,6 +136,10 @@ Use **Host Diagnostic** to reliability-test any specific device — **including 
 
 ## Organizing Devices: Colors, Aliases & Manual Types
 
+- **Colors:** click any row's color swatch (or right-click → color row) to pick from **15 color tags + None** (`Red`, `Orange`, `Amber`, `Yellow`, `Lime`, `Green`, `Teal`, `Cyan`, `Sky`, `Blue`, `Indigo`, `Purple`, `Pink`, `Brown`, `Gray`).
+- **Temporarily Removed (`TEMP`) Devices:** right-click any known device → **`Mark Temp Removed…`** (optional note + **`Notify me when this device comes back online`**, default ON). `TEMP` rows are **hidden by default** (a **`TEMP: N (hidden)`** pill appears in the filter bar whenever parked hosts exist), excluded from `Offline`/`Missing` counts, alerts, and reliability drops, preserve all custom values, and automatically restore + emit **`HOST_RETURNED`** when back online.
+- **Shared / Test / Bench IPs:** ProbeWire tracks up to **12** rotating devices per IP (isolated per profile). Right-click an IP → **`Mark as Shared / Test IP`** to suppress `MAC_CHANGED` alert spam (logs calm `IP_DEVICE_SWAP` info events instead). Normal single-device IPs stay uncluttered; multi-device/test IPs show a clickable **`HIST N`** / **`TEST N`** pill that opens the compact **IP Device History** table in **Inspector → Overview**.
+
 - **Color Grouping:** Click the swatch in the **Color** column (right after **State**) or right-click a row to pick `Red`, `Amber`, `Green`, `Blue`, `Purple`, `Cyan`, `Gray`, or `None`. Check **Group by Color** in the filter bar to cluster rows by color.
 - **Manual Type Override:** Click any cell in the **Type** column (or right-click → **Set Device Type…**) to:
   - Pick a built-in type (`router`, `ap`, `switch`, `pc`, `server`, `mobile`, `camera`, `iot`, `printer`, `nas`, `media`, `vm`, `unknown`)
@@ -197,12 +201,21 @@ CLI equivalent:
 Query managed switches, business routers, network printers, NAS, and UPS units using pure-Go, read-only SNMP v2c (with v1 fallback):
 
 - Open **Tools → SNMP v1/v2c Inventory Query (Read-Only)**, enter an IP and read-only community string (default `public`), and click **Query SNMP** — or right-click any router/switch/AP/printer/NAS/server → **Query SNMP Info…**.
+- For remote routed subnets where local `SendARP` cannot resolve Layer-2 MACs, check **Enrich remote MACs via router ARP** to walk the router's read-only `ipNetToMediaPhysAddress` table and populate missing MAC addresses, IEEE vendors, and device classifications.
 - The **SNMP** tab inside the Host Inspector stays **hidden** on non-SNMP devices so home networks stay completely clean.
+
+### Multi-Subnet Combined View (Automatic When 2+ Subnets Exist)
+Enter comma-separated CIDRs/ranges in **Targets** (e.g. `192.168.0.0/24, 192.168.126.0/24, 10.10.10.0/24`). When hosts span 2 or more subnets, ProbeWire automatically displays:
+- **Per-subnet summary pills** below the operations strip (`All (x/y)`, plus one clickable pill per subnet with green/amber health dots).
+- **`Subnet` column** (toggleable in `Columns ▾`), **`Filters ▾ → Subnet`** multi-select list, and **`Group by Subnet`** header rows.
+- **Multi-segment Topology** with one labeled `LAN <subnet>` bus per distinct subnet.
+
+Single-subnet scans automatically keep these extra controls hidden.
 
 CLI equivalent:
 
 ```powershell
-.\dist\probewire-cli.exe snmp 192.168.1.1 --community public --interfaces
+.\dist\probewire-cli.exe snmp 192.168.1.1 --community public --interfaces --arp
 .\dist\probewire-cli.exe snmp 192.168.1.50 --format json
 ```
 

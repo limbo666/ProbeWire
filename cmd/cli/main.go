@@ -203,9 +203,10 @@ func main() {
 		showIf := fs.Bool("interfaces", false, "Walk MIB-2 interface table (ifTable)")
 		showFDB := fs.Bool("fdb", false, "Walk Bridge-MIB MAC-to-port forwarding table")
 		showLLDP := fs.Bool("lldp", false, "Walk LLDP-MIB neighbor uplink table")
+		showARP := fs.Bool("arp", false, "Walk MIB-2 router ARP table (ipNetToMediaPhysAddress)")
 		format := fs.String("format", "table", "Output format: table | json")
 		if len(os.Args) < 3 {
-			fatal(fmt.Errorf("usage: probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--format table|json]"))
+			fatal(fmt.Errorf("usage: probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--fdb] [--lldp] [--arp] [--format table|json]"))
 		}
 		ip := os.Args[2]
 		_ = fs.Parse(os.Args[3:])
@@ -279,6 +280,22 @@ func main() {
 				}
 			} else {
 				fmt.Println("\nNo Bridge-MIB / LLDP-MIB data returned.")
+			}
+		}
+		if *showARP {
+			aCtx, aCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer aCancel()
+			entries, aok, _ := snmp.WalkRouterARP(aCtx, ip, *community, time.Duration(*timeoutMs)*time.Millisecond)
+			if aok && len(entries) > 0 {
+				fmt.Printf("\nRouter ARP Table (%d entries):\n", len(entries))
+				w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+				fmt.Fprintln(w, "IP\tMAC")
+				for _, e := range entries {
+					fmt.Fprintf(w, "%s\t%s\n", e.IP, e.MAC)
+				}
+				_ = w.Flush()
+			} else {
+				fmt.Println("\nNo router ARP table (ipNetToMediaPhysAddress) entries returned.")
 			}
 		}
 
@@ -767,12 +784,15 @@ func main() {
 					break
 				}
 				fmt.Fprintf(os.Stderr, "[%s] ERROR: %v\n", time.Now().Format("15:04:05"), err)
+			} else if summary.Cancelled {
+				fmt.Fprintf(os.Stderr, "[%s] Watch sweep cancelled — previous host states preserved.\n", time.Now().Format("15:04:05"))
+				break
 			} else {
 				_, evs := tr.Apply(summary)
 				st := tr.Status(true, false, 0)
-				fmt.Printf("[%s] Cycle #%d (%dms): online=%d new=%d missing=%d offline=%d changed=%d\n",
+				fmt.Printf("[%s] Cycle #%d (%dms): online=%d new=%d missing=%d offline=%d temp=%d changed=%d\n",
 					time.Now().Format("15:04:05"), cycle, summary.DurationMs,
-					st.OnlineCount, st.NewCount, st.MissingCount, st.OfflineCount, st.ChangedCount)
+					st.OnlineCount, st.NewCount, st.MissingCount, st.OfflineCount, st.ParkedCount, st.ChangedCount)
 				for _, ev := range evs {
 					fmt.Printf("  [%s] %-12s %-15s %-17s %s\n",
 						strings.ToUpper(ev.Severity), ev.Type, emptyDash(ev.IP), emptyDash(ev.MAC), ev.Details)
@@ -919,6 +939,14 @@ func printTable(summary models.ScanSummary) {
 		} else if h.IsGateway {
 			tag += " (gw)"
 		}
+		if h.Parked {
+			tag += " [TEMP]"
+		}
+		if h.SharedIP {
+			tag += fmt.Sprintf(" [TEST:%d]", h.IPHistoryCount)
+		} else if h.IPHistoryCount >= 2 {
+			tag += fmt.Sprintf(" [HIST:%d]", h.IPHistoryCount)
+		}
 		vendor := h.Vendor
 		if len(vendor) > 26 {
 			vendor = vendor[:25] + "…"
@@ -934,6 +962,24 @@ func printTable(summary models.ScanSummary) {
 	_ = w.Flush()
 	fmt.Printf("\n[%s] Scanned %s (%d IPs) in %dms — %d host(s) online, %d dup-MAC.\n",
 		summary.Profile, summary.Targets, summary.TotalIPs, summary.DurationMs, summary.FoundHosts, summary.DuplicateMACs)
+	subCounts := map[string]int{}
+	var subOrder []string
+	for _, h := range summary.Hosts {
+		if h.Subnet == "" {
+			continue
+		}
+		if _, exists := subCounts[h.Subnet]; !exists {
+			subOrder = append(subOrder, h.Subnet)
+		}
+		subCounts[h.Subnet]++
+	}
+	if len(subOrder) >= 2 {
+		parts := make([]string, 0, len(subOrder))
+		for _, s := range subOrder {
+			parts = append(parts, fmt.Sprintf("%s (%d)", s, subCounts[s]))
+		}
+		fmt.Printf("Subnets: %s\n", strings.Join(parts, " · "))
+	}
 }
 
 func outputBytes(path string, data []byte) {
@@ -1039,7 +1085,7 @@ Usage:
                             [--sound] [--webhook URL] [--webhook-format generic|slack|discord|ntfy] [--script cmd]
   probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]
   probewire-cli topology [--from scan.json] [--profile standard] [--targets "192.168.1.0/24"] [--snmp-switch IP] [--community public] [--format tree|json|dot] [--out file]
-  probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--fdb] [--lldp] [--format table|json]
+  probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--fdb] [--lldp] [--arp] [--format table|json]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]

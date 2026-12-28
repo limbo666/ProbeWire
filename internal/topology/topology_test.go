@@ -70,3 +70,41 @@ func TestSyntheticGatewayWhenMissing(t *testing.T) {
 		t.Fatalf("expected synthetic gateway for 10.0.0.1, got nodes=%+v", g.Nodes)
 	}
 }
+
+func TestMultiSubnetTopologySegments(t *testing.T) {
+	hosts := []models.Host{
+		{IP: "192.168.0.1", Subnet: "192.168.0.0/24", DeviceType: "router", IsGateway: true, Online: true},
+		{IP: "192.168.0.10", Subnet: "192.168.0.0/24", Hostname: "hq-pc", DeviceType: "pc", Online: true},
+		{IP: "192.168.126.20", Subnet: "192.168.126.0/24", Hostname: "branch-nas", DeviceType: "nas", Online: true},
+		{IP: "10.10.10.5", Subnet: "10.10.10.0/24", Hostname: "mgmt-sw", DeviceType: "switch", Online: false, MonitorState: "offline"},
+	}
+	g := Build(hosts, "192.168.0.1", "192.168.0.0/24, 192.168.126.0/24, 10.10.10.0/24", "Multi-Site")
+	if len(g.Subnets) != 3 {
+		t.Fatalf("expected 3 subnets, got %v", g.Subnets)
+	}
+	segCount := 0
+	edgeOK := map[string]bool{}
+	for _, n := range g.Nodes {
+		if n.DeviceType == "segment" && strings.HasPrefix(n.ID, "seg:") {
+			segCount++
+		}
+	}
+	for _, e := range g.Edges {
+		edgeOK[e.From+"->"+e.To] = true
+	}
+	if segCount != 3 {
+		t.Fatalf("expected 3 segment nodes, got %d (nodes=%+v)", segCount, g.Nodes)
+	}
+	for _, want := range []string{
+		"seg:192.168.0.0/24->ip:192.168.0.10",
+		"seg:192.168.126.0/24->ip:192.168.126.20",
+		"seg:10.10.10.0/24->ip:10.10.10.5",
+	} {
+		if !edgeOK[want] {
+			t.Errorf("missing expected multi-subnet edge %s", want)
+		}
+	}
+	if !strings.Contains(g.ToASCII(), "LAN 192.168.126.0/24") {
+		t.Errorf("expected ASCII tree to show multi-subnet segment label")
+	}
+}

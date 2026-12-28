@@ -57,3 +57,197 @@ func TestProfileIsolationAndOptInPersistence(t *testing.T) {
 		t.Fatalf("expected isolated empty annotation on Default profile, got %+v", hDef)
 	}
 }
+
+func TestAnnotationSurvivesRestartAndRediscoveryOnNewIP(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	// Save custom alias, color, custom type, group, notes, and uplink with dash-formatted MAC.
+	if err := s.SaveAnnotation(models.HostAnnotation{
+		Key:          HostKey("aa-bb-cc-11-22-33", "192.168.1.40"),
+		Alias:        "Patio Camera",
+		Notes:        "PoE port 4",
+		Group:        "CCTV",
+		Color:        "teal",
+		TypeOverride: "camera",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHostUplink("AA:BB:CC:11:22:33", "192.168.1.40", "192.168.1.2", "Port 4"); err != nil {
+		t.Fatal(err)
+	}
+	// Trigger RememberObservedNames (must never wipe custom user fields).
+	s.RememberObservedNames([]models.Host{{
+		IP:         "192.168.1.40",
+		MAC:        "AA:BB:CC:11:22:33",
+		Hostname:   "IPC-4421",
+		NameSource: "mdns",
+	}})
+
+	// Simulate full program restart by loading a fresh Store instance from disk.
+	reloaded := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	reloaded.load()
+
+	// Simulate device gone for weeks and rediscovered later on a NEW DHCP IP with empty fields.
+	rediscovered := models.Host{IP: "192.168.1.188", MAC: "AA:BB:CC:11:22:33"}
+	reloaded.ApplyAnnotation(&rediscovered)
+
+	if rediscovered.Alias != "Patio Camera" ||
+		rediscovered.Color != "teal" ||
+		rediscovered.TypeOverride != "camera" ||
+		rediscovered.Group != "CCTV" ||
+		rediscovered.Notes != "PoE port 4" ||
+		rediscovered.UplinkParent != "192.168.1.2" ||
+		rediscovered.UplinkPort != "Port 4" ||
+		rediscovered.ObservedName != "IPC-4421" ||
+		rediscovered.Hostname != "IPC-4421" {
+		t.Fatalf("customized values did not survive restart/rediscovery: %+v", rediscovered)
+	}
+}
+
+func TestProfileSwitchBackAndForthPreservesAnnotations(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	settings := s.GetSettings()
+	settings.PersistResults = true
+	if err := s.SaveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+
+	profA, err := s.SaveProfile(models.NetworkProfile{Name: "Site A", Targets: "192.168.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profB, err := s.SaveProfile(models.NetworkProfile{Name: "Site B", Targets: "192.168.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// On Site A: save snapshot + rich custom annotations.
+	if err := s.SetActiveProfile(profA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSnapshot(profA.ID, models.ScanSummary{
+		CIDR:  "192.168.1.0/24",
+		Hosts: []models.Host{{IP: "192.168.1.50", MAC: "11:22:33:44:55:66"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveAnnotation(models.HostAnnotation{
+		Key:          HostKey("11:22:33:44:55:66", "192.168.1.50"),
+		Alias:        "Site A Printer",
+		Notes:        "2nd floor",
+		Group:        "Office",
+		Color:        "indigo",
+		TypeOverride: "printer",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHostUplink("11:22:33:44:55:66", "192.168.1.50", "192.168.1.2", "Port 12"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Switch to Site B: Site A values must NOT leak, and Site B gets its own values.
+	if err := s.SetActiveProfile(profB.ID); err != nil {
+		t.Fatal(err)
+	}
+	hBCheck := models.Host{IP: "192.168.1.50", MAC: "11:22:33:44:55:66"}
+	s.ApplyAnnotation(&hBCheck)
+	if hBCheck.Alias != "" || hBCheck.Color != "" || hBCheck.TypeOverride != "" {
+		t.Fatalf("Site A annotations leaked into Site B: %+v", hBCheck)
+	}
+	if err := s.SaveAnnotation(models.HostAnnotation{
+		Key:          HostKey("11:22:33:44:55:66", "192.168.1.50"),
+		Alias:        "Site B NAS",
+		Color:        "pink",
+		TypeOverride: "nas",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reload from disk (restart) and switch back to Site A -> all Site A values intact!
+	reloaded := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	reloaded.load()
+	if err := reloaded.SetActiveProfile(profA.ID); err != nil {
+		t.Fatal(err)
+	}
+	snapA, ok := reloaded.LoadSnapshot(profA.ID)
+	if !ok || len(snapA.Hosts) != 1 {
+		t.Fatalf("expected Site A snapshot restored, ok=%v len=%d", ok, len(snapA.Hosts))
+	}
+	reloaded.ApplyAnnotation(&snapA.Hosts[0])
+	gotA := snapA.Hosts[0]
+	if gotA.Alias != "Site A Printer" || gotA.Color != "indigo" || gotA.TypeOverride != "printer" ||
+		gotA.Group != "Office" || gotA.Notes != "2nd floor" || gotA.UplinkParent != "192.168.1.2" || gotA.UplinkPort != "Port 12" {
+		t.Fatalf("Site A custom values lost after switching A->B->restart->A: %+v", gotA)
+	}
+
+	// Switch back to Site B -> Site B values still intact too!
+	if err := reloaded.SetActiveProfile(profB.ID); err != nil {
+		t.Fatal(err)
+	}
+	gotB := models.Host{IP: "192.168.1.50", MAC: "11:22:33:44:55:66"}
+	reloaded.ApplyAnnotation(&gotB)
+	if gotB.Alias != "Site B NAS" || gotB.Color != "pink" || gotB.TypeOverride != "nas" {
+		t.Fatalf("Site B custom values lost after A->B->A->B: %+v", gotB)
+	}
+}
+
+func TestParkedAndIPHistoryPersistenceAndCap(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	// Save custom alias + park device without wiping alias.
+	if err := s.SaveAnnotation(models.HostAnnotation{
+		Key:   HostKey("AA:BB:CC:00:00:99", "192.168.1.99"),
+		Alias: "Lab Bench",
+		Color: "sky",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHostParked("AA:BB:CC:00:00:99", "192.168.1.99", true, "Loaned out", true); err != nil {
+		t.Fatal(err)
+	}
+	// Record 15 distinct MACs on one shared/test IP -> capped at 12.
+	if err := s.SetIPShared("192.168.1.200", true, "Test bench"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 15; i++ {
+		mac := "DE:AD:BE:EF:00:" + string([]byte{'0' + byte(i/10), '0' + byte(i%10)})
+		s.RecordIPDevices([]models.Host{{IP: "192.168.1.200", MAC: mac, Vendor: "TestCo"}}, 12)
+	}
+
+	// Reload from disk and verify both parked annotations & capped IP history survived.
+	reloaded := &Store{path: tmp, state: defaultDiskState(true)}
+	reloaded.load()
+
+	h := models.Host{IP: "192.168.1.99", MAC: "AA:BB:CC:00:00:99"}
+	reloaded.ApplyAnnotation(&h)
+	if !h.Parked || !h.NotifyOnReturn || h.ParkedNote != "Loaned out" || h.Alias != "Lab Bench" || h.Color != "sky" {
+		t.Fatalf("parked fields or alias lost on reload: %+v", h)
+	}
+	rec, ok := reloaded.GetIPRecord("192.168.1.200")
+	if !ok || !rec.Shared || len(rec.History) != 12 {
+		t.Fatalf("expected shared IP with capped 12 history entries, got ok=%v shared=%v len=%d", ok, rec.Shared, len(rec.History))
+	}
+	if err := reloaded.ClearIPHistory("192.168.1.200"); err != nil {
+		t.Fatal(err)
+	}
+	rec2, _ := reloaded.GetIPRecord("192.168.1.200")
+	if !rec2.Shared || len(rec2.History) != 0 {
+		t.Fatalf("expected Shared preserved and History cleared, got %+v", rec2)
+	}
+}

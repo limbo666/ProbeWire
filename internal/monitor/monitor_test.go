@@ -204,3 +204,126 @@ func TestReliabilityAppearsAfterMinRuns(t *testing.T) {
 		t.Fatalf("cycle 5: expected stable/100%%/5, got %+v", hosts[0])
 	}
 }
+
+func TestCancelledScanDoesNotMarkMissingOrOffline(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.GraceCycles = 2
+	cfg.TrackMissing = true
+	tr := NewTracker(cfg)
+	now := time.Now()
+
+	// Baseline with 3 hosts.
+	hosts, _ := tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01"},
+			{IP: "192.168.1.2", MAC: "AA:AA:AA:00:00:02"},
+			{IP: "192.168.1.3", MAC: "AA:AA:AA:00:00:03"},
+		},
+	})
+	if len(hosts) != 3 {
+		t.Fatalf("expected 3 baseline hosts, got %d", len(hosts))
+	}
+
+	// Simulate user stopping a scan mid-way (only .1 returned, Cancelled=true).
+	merged, evs := tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(5 * time.Second),
+		Cancelled:  true,
+		Hosts:      []models.Host{{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01"}},
+	})
+	if len(evs) != 0 {
+		t.Fatalf("expected zero events on cancelled scan, got %+v", evs)
+	}
+	if len(merged) != 3 {
+		t.Fatalf("expected all 3 hosts preserved on cancelled scan, got %d", len(merged))
+	}
+	for _, h := range merged {
+		if h.MonitorState == "missing" || h.MonitorState == "offline" || h.MissedCount != 0 || h.WatchTotal != 1 {
+			t.Errorf("host %s was falsely altered by cancelled scan: %+v", h.IP, h)
+		}
+	}
+	if st := tr.Status(true, false, 0); st.Cycle != 1 || st.MissingCount != 0 || st.OfflineCount != 0 {
+		t.Fatalf("unexpected tracker status after cancelled scan: %+v", st)
+	}
+}
+
+func TestParkedDeviceQuietUntilReturn(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.GraceCycles = 1
+	cfg.NotifyParkedReturn = true
+	tr := NewTracker(cfg)
+	now := time.Now()
+
+	// Baseline with .1 and .20
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.20", MAC: "AA:00:00:00:00:20", Alias: "Spare Laptop"},
+		},
+	})
+	tr.SetHostParked("AA:00:00:00:00:20", "192.168.1.20", true, "At repair shop", true)
+
+	// Cycle 2: .20 absent -> MUST stay parked, NOT offline/missing, zero events!
+	merged, evs := tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(30 * time.Second),
+		Hosts:      []models.Host{{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"}},
+	})
+	if len(evs) != 0 {
+		t.Fatalf("expected zero offline/missing events for TEMP host, got %+v", evs)
+	}
+	st := tr.Status(true, false, 0)
+	if st.ParkedCount != 1 || st.OfflineCount != 0 || st.MissingCount != 0 {
+		t.Fatalf("expected parked=1 offline=0 missing=0, got %+v", st)
+	}
+	var p models.Host
+	for _, h := range merged {
+		if h.IP == "192.168.1.20" {
+			p = h
+		}
+	}
+	if p.MonitorState != "parked" || p.MissedCount != 0 {
+		t.Fatalf("expected parked state with 0 missed, got %+v", p)
+	}
+
+	// Cycle 3: .20 returns -> unpark automatically & emit HOST_RETURNED!
+	merged, evs = tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(60 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.20", MAC: "AA:00:00:00:00:20", Alias: "Spare Laptop"},
+		},
+	})
+	if len(evs) != 1 || evs[0].Type != "HOST_RETURNED" {
+		t.Fatalf("expected HOST_RETURNED event, got %+v", evs)
+	}
+	if st := tr.Status(true, false, 0); st.ParkedCount != 0 || st.OnlineCount != 2 {
+		t.Fatalf("expected parked=0 online=2 after return, got %+v", st)
+	}
+}
+
+func TestSharedIPSwapEmitsInfoNotAlert(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	tr := NewTracker(cfg)
+	now := time.Now()
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts:      []models.Host{{IP: "192.168.1.200", MAC: "AA:00:00:00:00:11", SharedIP: true}},
+	})
+	_, evs := tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(30 * time.Second),
+		Hosts:      []models.Host{{IP: "192.168.1.200", MAC: "AA:00:00:00:00:22", SharedIP: true}},
+	})
+	foundSwap := false
+	for _, ev := range evs {
+		if ev.Type == "MAC_CHANGED" {
+			t.Fatalf("expected MAC_CHANGED alert suppressed on SharedIP, got %+v", ev)
+		}
+		if ev.Type == "IP_DEVICE_SWAP" && ev.Severity == "info" {
+			foundSwap = true
+		}
+	}
+	if !foundSwap {
+		t.Fatalf("expected IP_DEVICE_SWAP info event, got %+v", evs)
+	}
+}

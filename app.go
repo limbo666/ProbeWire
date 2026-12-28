@@ -179,11 +179,25 @@ func (a *App) restoreActiveProfileSession() {
 	settings := a.engine.GetSettings()
 	pid := settings.ActiveProfileID
 	a.tracker.ClearAll()
+	a.mu.Lock()
+	a.verifiedLinks = nil
+	a.snmpCache = nil
+	det := a.activeFP
+	a.mu.Unlock()
+	applyFP := det.ID != "" && det.Known && a.activeProfileMatches(det)
 	if settings.PersistResults {
 		if snap, ok := a.engine.Store.LoadSnapshot(pid); ok {
-			// Apply latest annotations/colors onto restored hosts.
+			// Apply latest profile annotations (Store first, then matching NetFP) & re-classify types.
 			for i := range snap.Hosts {
-				a.engine.Store.ApplyAnnotation(&snap.Hosts[i])
+				h := &snap.Hosts[i]
+				a.engine.Store.ApplyAnnotation(h)
+				if applyFP {
+					a.engine.NetFP.ApplyAnnotations(det.ID, h)
+				}
+				dt, conf, reason := fingerprint.ClassifyHost(h)
+				h.DeviceType = dt
+				h.TypeConfidence = conf
+				h.TypeReason = reason
 			}
 			evs := a.engine.Store.LoadEvents(pid)
 			a.tracker.Restore(snap.Hosts, evs)
@@ -705,11 +719,12 @@ func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamP
 			det := a.activeFP
 			a.mu.Unlock()
 			if det.ID != "" && det.Known {
-				// Exact fingerprint match: recall only this network's saved remarks/colors/types.
-				a.engine.NetFP.ApplyAnnotations(det.ID, h)
+				// Apply Store first (base annotations, ObservedName, Uplinks), then NetFP second
+				// so a Store ObservedName/Uplink stub never wipes user Alias/Color/Type from NetFP.
 				if a.activeProfileMatches(det) {
 					a.engine.Store.ApplyAnnotation(h)
 				}
+				a.engine.NetFP.ApplyAnnotations(det.ID, h)
 				return
 			}
 			// Unknown/new network: only apply store annotations if active profile is safe ("default" or matches CIDR).
@@ -722,7 +737,29 @@ func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamP
 		return summary, nil, nil, err
 	}
 
+	// Never commit a cancelled / partial scan into Monitor state, baseline, reliability, or saved snapshots.
+	if summary.Cancelled || scanCtx.Err() != nil {
+		summary.Cancelled = true
+		return summary, nil, nil, nil
+	}
+
 	merged, events := a.tracker.Apply(summary)
+	// Clear persisted Parked flag when a temporarily removed device returns online.
+	for _, ev := range events {
+		if ev.Type == "HOST_RETURNED" {
+			_ = a.engine.Store.SetHostParked(ev.MAC, ev.IP, false, "", false)
+		}
+	}
+	monCfg := a.engine.GetSettings().Monitor
+	if monCfg.TrackIPHistory {
+		a.engine.Store.RecordIPDevices(merged, monCfg.IPHistoryMax)
+	}
+	for i := range merged {
+		if rec, ok := a.engine.Store.GetIPRecord(merged[i].IP); ok {
+			merged[i].SharedIP = rec.Shared
+			merged[i].IPHistoryCount = len(rec.History)
+		}
+	}
 	summary.Hosts = merged
 	summary.FoundHosts = len(merged)
 
@@ -757,10 +794,16 @@ func (a *App) StartScan(cfg models.ScanConfig) error {
 	_ = a.engine.SaveSettings(settings)
 
 	go func() {
-		stream := !a.tracker.Status(false, false, 0).BaselineSet
-		summary, _, _, err := a.runSingleSweep(a.ctx, cfg, stream)
+		// Always stream hosts gradually in Phase 1 & Phase 2; frontend merges live fields
+		// over existing rows without wiping annotations or monitor states until scan:done.
+		summary, _, _, err := a.runSingleSweep(a.ctx, cfg, true)
 		if err != nil {
 			wailsRuntime.EventsEmit(a.ctx, "scan:error", err.Error())
+			return
+		}
+		if summary.Cancelled {
+			wailsRuntime.EventsEmit(a.ctx, "scan:cancelled", summary)
+			a.emitMonitorStatus()
 			return
 		}
 		wailsRuntime.EventsEmit(a.ctx, "scan:done", summary)
@@ -819,13 +862,15 @@ func (a *App) StartMonitor(cfg models.ScanConfig, monCfg models.MonitorConfig) e
 			if monCtx.Err() != nil {
 				return
 			}
-			firstCycle := !a.tracker.Status(true, false, 0).BaselineSet
-			summary, _, events, err := a.runSingleSweep(monCtx, cfg, firstCycle)
+			summary, _, events, err := a.runSingleSweep(monCtx, cfg, true)
 			if err != nil {
 				if monCtx.Err() != nil {
 					return
 				}
 				wailsRuntime.EventsEmit(a.ctx, "scan:error", err.Error())
+			} else if summary.Cancelled || monCtx.Err() != nil {
+				wailsRuntime.EventsEmit(a.ctx, "scan:cancelled", summary)
+				return
 			} else {
 				wailsRuntime.EventsEmit(a.ctx, "scan:done", summary)
 				wailsRuntime.EventsEmit(a.ctx, "monitor:update", map[string]interface{}{
@@ -996,13 +1041,13 @@ func (a *App) SaveAnnotation(mac, ip, alias, notes, group, color, typeOverride s
 	if err := a.engine.SaveAnnotation(mac, ip, alias, notes, group, color, typeOverride); err != nil {
 		return nil, err
 	}
-	// Mirror device remarks/colors/types into the active saved Network Fingerprint (if known/kept).
+	// Mirror device remarks/colors/types into the active saved Network Fingerprint only when
+	// the active profile actually matches that fingerprint (prevents cross-profile poisoning).
 	a.mu.Lock()
-	fpID := a.activeFP.ID
-	fpKnown := a.activeFP.Known
+	det := a.activeFP
 	a.mu.Unlock()
-	if fpID != "" && fpKnown {
-		_ = a.engine.NetFP.SaveDeviceAnnotation(fpID, models.HostAnnotation{
+	if det.ID != "" && det.Known && a.activeProfileMatches(det) {
+		_ = a.engine.NetFP.SaveDeviceAnnotation(det.ID, models.HostAnnotation{
 			Key:          storeKey(mac, ip),
 			Alias:        alias,
 			Notes:        notes,
@@ -2078,6 +2123,62 @@ func (a *App) QuerySNMP(ip, community string, includeInterfaces bool) (snmp.Info
 	return info, true, nil
 }
 
+// EnrichRemoteMACsFromRouter walks a router/L3 switch's SNMP ARP table (ipNetToMediaPhysAddress)
+// and fills missing MAC addresses, IEEE vendors, and device types on remote routed subnet hosts.
+func (a *App) EnrichRemoteMACsFromRouter(ip, community string) (int, error) {
+	ip = strings.TrimSpace(ip)
+	if ip == "" && a.activeFP.ID != "" {
+		ip = strings.TrimSpace(a.activeFP.GatewayIP)
+	}
+	if ip == "" {
+		return 0, fmt.Errorf("router IP address is empty")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 12*time.Second)
+	defer cancel()
+	entries, ok, err := snmp.WalkRouterARP(ctx, ip, community, 1500*time.Millisecond)
+	if err != nil {
+		return 0, err
+	}
+	if !ok || len(entries) == 0 {
+		return 0, nil
+	}
+	arpByIP := make(map[string]string, len(entries))
+	for _, e := range entries {
+		arpByIP[e.IP] = e.MAC
+	}
+
+	var toUpdate []models.Host
+	a.mu.Lock()
+	for _, h := range a.lastScan.Hosts {
+		mac, found := arpByIP[h.IP]
+		if !found || mac == "" || strings.EqualFold(h.MAC, mac) {
+			continue
+		}
+		if h.MAC != "" {
+			continue
+		}
+		h.MAC = mac
+		vendor, randomized := fingerprint.LookupVendor(mac)
+		if vendor != "" {
+			h.Vendor = vendor
+		}
+		h.RandomizedMAC = randomized
+		if h.TypeOverride == "" && (h.DeviceType == "" || h.DeviceType == "unknown") {
+			dt, conf, reason := fingerprint.ClassifyHost(&h)
+			h.DeviceType = dt
+			h.TypeConfidence = conf
+			h.TypeReason = reason
+		}
+		toUpdate = append(toUpdate, h)
+	}
+	a.mu.Unlock()
+
+	for _, u := range toUpdate {
+		a.storeUpdatedHost(u)
+	}
+	return len(toUpdate), nil
+}
+
 // RememberAdapterSelection persists the active "Name|IP" adapter selection and its target spec
 // (so multi-IP adapters switch CIDRs automatically and recall extra subnets across restarts).
 func (a *App) RememberAdapterSelection(adapterID, targets string) error {
@@ -2105,4 +2206,109 @@ func (a *App) GetCachedSNMP(ip string) (snmp.Info, bool) {
 	}
 	info, ok := a.snmpCache[strings.TrimSpace(ip)]
 	return info, ok
+}
+
+// SetHostParked marks or unmarks a known device as temporarily removed (TEMP) in the active profile.
+func (a *App) SetHostParked(mac, ip string, parked bool, note string, notifyOnReturn bool) error {
+	if err := a.engine.Store.SetHostParked(mac, ip, parked, note, notifyOnReturn); err != nil {
+		return err
+	}
+	a.tracker.SetHostParked(mac, ip, parked, note, notifyOnReturn)
+	var updated *models.Host
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+			h.Parked = parked
+			if parked {
+				h.ParkedNote = strings.TrimSpace(note)
+				h.NotifyOnReturn = notifyOnReturn
+				h.Online = false
+				h.MonitorState = "parked"
+				if h.ParkedNote != "" {
+					h.LastChange = "Temp: " + h.ParkedNote
+				} else {
+					h.LastChange = "Temp removed"
+				}
+			} else {
+				h.ParkedNote = ""
+				h.NotifyOnReturn = false
+				if h.MonitorState == "parked" {
+					if h.Online {
+						h.MonitorState = "online"
+					} else {
+						h.MonitorState = "offline"
+					}
+					h.LastChange = ""
+				}
+			}
+			cp := *h
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(a.engine.GetSettings().ActiveProfileID, a.lastScan)
+	}
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	a.emitMonitorStatus()
+	return nil
+}
+
+// SetIPShared marks or unmarks an IPv4 address as a Shared / Test / Bench IP in the active profile.
+func (a *App) SetIPShared(ip string, shared bool, label string) error {
+	ip = strings.TrimSpace(ip)
+	if err := a.engine.Store.SetIPShared(ip, shared, label); err != nil {
+		return err
+	}
+	a.tracker.SetIPShared(ip, shared)
+	rec, _ := a.engine.Store.GetIPRecord(ip)
+	var updated *models.Host
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		if a.lastScan.Hosts[i].IP == ip {
+			a.lastScan.Hosts[i].SharedIP = shared
+			a.lastScan.Hosts[i].IPHistoryCount = len(rec.History)
+			cp := a.lastScan.Hosts[i]
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	return nil
+}
+
+// GetIPHistory returns the recent device history and shared/test flag for an IPv4 address.
+func (a *App) GetIPHistory(ip string) models.IPRecord {
+	rec, _ := a.engine.Store.GetIPRecord(ip)
+	return rec
+}
+
+// ClearIPHistory clears recorded MAC history for an IPv4 address (keeps Shared flag if set).
+func (a *App) ClearIPHistory(ip string) error {
+	ip = strings.TrimSpace(ip)
+	if err := a.engine.Store.ClearIPHistory(ip); err != nil {
+		return err
+	}
+	var updated *models.Host
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		if a.lastScan.Hosts[i].IP == ip {
+			a.lastScan.Hosts[i].IPHistoryCount = 0
+			cp := a.lastScan.Hosts[i]
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	return nil
 }

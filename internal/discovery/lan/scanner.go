@@ -564,6 +564,7 @@ func Scan(ctx context.Context, cfg models.ScanConfig, cb Callbacks) (models.Scan
 				vendor, randomized := fingerprint.LookupVendor(mac)
 				h := models.Host{
 					IP:             entry.ip,
+					Subnet:         MatchSubnet(entry.ip, targetSpec),
 					MAC:            mac,
 					Hostname:       hostname,
 					NameSource:     nameSource,

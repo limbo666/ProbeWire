@@ -190,3 +190,49 @@ func uint32ToIP(n uint32) net.IP {
 	binary.BigEndian.PutUint32(b[:], n)
 	return net.IPv4(b[0], b[1], b[2], b[3])
 }
+
+// MatchSubnet returns the matching CIDR/range token from targetSpec for ipStr,
+// falling back to the host's /24 network (e.g. "192.168.126.0/24") when unconfigured.
+func MatchSubnet(ipStr, targetSpec string) string {
+	ip := net.ParseIP(strings.TrimSpace(ipStr)).To4()
+	if ip == nil {
+		return ""
+	}
+	parts := strings.FieldsFunc(targetSpec, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r'
+	})
+	bestCIDR := ""
+	bestOnes := -1
+	for _, raw := range parts {
+		tok := strings.TrimSpace(raw)
+		if tok == "" {
+			continue
+		}
+		if strings.Contains(tok, "/") {
+			if _, ipNet, err := net.ParseCIDR(tok); err == nil && ipNet.Contains(ip) {
+				ones, bits := ipNet.Mask.Size()
+				if bits == 32 && ones > bestOnes {
+					bestOnes = ones
+					bestCIDR = ipNet.String()
+				}
+			}
+			continue
+		}
+		if strings.Contains(tok, "-") {
+			if ips, err := expandRange(tok); err == nil {
+				targetU := ipUint32(ip)
+				if len(ips) > 0 && targetU >= ipUint32(ips[0]) && targetU <= ipUint32(ips[len(ips)-1]) {
+					return tok
+				}
+			}
+			continue
+		}
+		if tok == ip.String() {
+			return fmt.Sprintf("%d.%d.%d.0/24", ip[0], ip[1], ip[2])
+		}
+	}
+	if bestCIDR != "" {
+		return bestCIDR
+	}
+	return fmt.Sprintf("%d.%d.%d.0/24", ip[0], ip[1], ip[2])
+}

@@ -67,7 +67,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">1.1.1</span>
+          <span id="versionLabel" class="app-ver">1.2.0</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -159,7 +159,11 @@
                 <button id="fpCloseBtn" class="btn btn-icon btn-sm" title="Close">×</button>
               </div>
             </div>
-            <div class="fp-grid">
+            <div id="fpGrid" class="fp-grid">
+              <div id="fpColSubnet" class="fp-col hidden">
+                <div class="fp-col-head"><span>Subnet</span><span><button class="link-mini" data-fp-all="subnet">All</button> · <button class="link-mini" data-fp-none="subnet">None</button></span></div>
+                <div id="fpListSubnet" class="fp-list"></div>
+              </div>
               <div class="fp-col">
                 <div class="fp-col-head"><span>State</span><span><button class="link-mini" data-fp-all="state">All</button> · <button class="link-mini" data-fp-none="state">None</button></span></div>
                 <div id="fpListState" class="fp-list"></div>
@@ -193,12 +197,14 @@
           </div>
         </div>
 
-        <button id="clearFiltersQuickBtn" class="btn btn-sm hidden" title="Clear all active filters">Reset Filters</button>
+          <button id="clearFiltersQuickBtn" class="btn btn-sm hidden" title="Clear all active filters">Reset Filters</button>
+          <button id="showParkedBtn" type="button" class="btn btn-sm hidden" title="Temporarily removed (TEMP) known devices are hidden by default — click to show or hide them">TEMP: 0</button>
 
         <div class="fb-group" title="Visual organization">
           <button id="columnsBtn" type="button" class="btn btn-sm" title="Show/hide and reorder Monitor table columns (or drag column headers)">Columns ▾</button>
           <button id="toggleInspectorBtn" type="button" class="btn btn-sm" title="Toggle Details pane (when off, clicking rows keeps it closed until re-enabled)">Details</button>
           <label class="check-inline" title="Group rows together by their assigned color tag (then sorted by IP)"><input id="groupByColorChk" type="checkbox" /> Group by Color</label>
+          <label id="groupBySubnetWrap" class="check-inline hidden" title="Group rows together by subnet CIDR (shown automatically when 2+ subnets are loaded)"><input id="groupBySubnetChk" type="checkbox" /> Group by Subnet</label>
           <button type="button" class="help-q" data-help="color-group" aria-label="Help: Color Grouping and Type Overrides">?</button>
         </div>
 
@@ -218,6 +224,7 @@
         <span><strong class="state-pill state-changed">CHANGED</strong> IP, port, or DUP-MAC changed</span>
         <span><strong class="state-pill state-missing">MISS 1/N</strong> Missed sweep (grace period)</span>
         <span><strong class="state-pill state-offline">OFFLINE</strong> Missed ≥ grace sweeps</span>
+        <span><strong class="state-pill state-parked">TEMP</strong> Temporarily removed (hidden by default)</span>
       </div>
 
       <!-- Fixed-Height Operations Strip (ZERO layout jump on scan start/stop!) -->
@@ -253,6 +260,9 @@
           <div id="scanTrackFill" class="ops-track-fill" style="width: 0%"></div>
         </div>
       </div>
+
+      <!-- Compact Per-Subnet Summary Pills (auto-hidden when < 2 subnets) -->
+      <div id="subnetPillBar" class="subnet-pill-bar hidden" aria-label="Per-subnet summary and quick filter"></div>
 
       <div class="split-workspace">
         <div id="monitorGridPane" class="grid-pane">
@@ -517,6 +527,8 @@
             <option value="PORT_OPENED">Port opened</option>
             <option value="PORT_CLOSED">Port closed</option>
             <option value="DUP_MAC">Duplicate MAC</option>
+            <option value="HOST_RETURNED">TEMP returned</option>
+            <option value="IP_DEVICE_SWAP">Test IP swap</option>
             <option value="BASELINE">Baseline</option>
           </select>
         </label>
@@ -671,8 +683,9 @@
               <label for="toolSnmpComm">Read-Only Community</label>
               <input id="toolSnmpComm" type="text" class="mono" value="public" placeholder="public" spellcheck="false" />
             </div>
-            <div class="form-row" style="justify-content:flex-end">
+            <div class="form-row" style="justify-content:flex-end;gap:4px">
               <label class="check-row"><input id="toolSnmpIfChk" type="checkbox" checked /> Include interfaces (<code>ifTable</code>)</label>
+              <label class="check-row" title="Walk router ARP table (ipNetToMediaPhysAddress) to populate missing MACs &amp; vendors on remote routed subnets"><input id="toolSnmpArpChk" type="checkbox" /> Enrich remote MACs via router ARP</label>
             </div>
           </div>
           <div class="form-actions">
@@ -692,14 +705,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v1.1.1</div>
+              <div id="aboutVersionPill" class="about-ver mono">v1.2.0</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">1.1.1</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">1.2.0</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -734,7 +747,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v1.1.1</span>
+        <span id="statusVer">v1.2.0</span>
       </div>
     </footer>
   </div>
@@ -840,6 +853,32 @@
     </div>
   </div>
 
+  <!-- Temporarily Removed (TEMP) Device Modal -->
+  <div id="parkModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Mark device temporarily removed">
+    <div class="note-modal" style="width:min(420px,100%)">
+      <div class="note-modal-head">
+        <strong id="parkModalTitle">Mark Temporarily Removed</strong>
+        <button id="parkCloseBtn" type="button" class="btn btn-icon btn-sm" title="Cancel (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <div id="parkHostMeta" class="tag-muted mono" style="font-size:11px">—</div>
+        <div class="form-row">
+          <label for="parkNoteInput">Optional Reason / Note</label>
+          <input id="parkNoteInput" type="text" placeholder="e.g. Unplugged for testing, at repair shop…" />
+        </div>
+        <label class="check-row">
+          <input id="parkNotifyChk" type="checkbox" checked />
+          <span>Notify me when this device comes back online</span>
+        </label>
+        <div class="tag-muted" style="font-size:11px">Hidden from the Monitor grid by default, excluded from Offline counts/alerts, and keeps all saved aliases, colors, and notes.</div>
+      </div>
+      <div class="note-modal-foot">
+        <button id="parkCancelBtn" type="button" class="btn">Cancel</button>
+        <button id="parkSaveBtn" type="button" class="btn btn-primary">Mark as TEMP</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Close-to-Tray Confirmation Modal (shown when CloseAction is "Ask") -->
   <div id="closeConfirmModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Close ProbeWire">
     <div class="note-modal" style="width:min(440px,100%)">
@@ -934,6 +973,8 @@
     <button data-ctx="details">Show Details Pane</button>
     <button data-ctx="toggle-mute" id="ctxMuteBtn">Mute Actions for Host</button>
     <button data-ctx="host-rule">Action Rule for Host…</button>
+    <button data-ctx="toggle-park" id="ctxParkBtn">Mark Temp Removed…</button>
+    <button data-ctx="toggle-shared-ip" id="ctxSharedIpBtn">Mark as Shared / Test IP</button>
     <div class="ctx-color-row" id="ctxColorRow" title="Assign Color Group"></div>
     <div class="ctx-sep"></div>
     <button data-ctx="copy-ip">Copy IP</button>
@@ -1030,6 +1071,8 @@
                 <label class="check-row"><input type="checkbox" data-ctx-pref="details" checked /> Show Details Pane</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-mute" checked /> Mute Actions for Host</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="host-rule" checked /> Action Rule for Host</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-park" checked /> Mark Temp Removed</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-shared-ip" checked /> Shared / Test IP</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="colors" checked /> Color Swatches</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="copy-ip" checked /> Copy IP</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="copy-mac" checked /> Copy MAC</label>
@@ -1117,6 +1160,9 @@
               <label class="check-row"><input id="monTrackMissing" type="checkbox" /> Log info event on first missed sweep (MISSING)</label>
               <label class="check-row"><input id="monEmitDupMac" type="checkbox" checked /> Warn when duplicate MAC conflict appears</label>
               <label class="check-row"><input id="monKeepOffline" type="checkbox" checked /> Keep offline/lost hosts visible in Monitor grid</label>
+              <label class="check-row"><input id="monShowParked" type="checkbox" /> Show temporarily removed (<code>TEMP</code>) devices in Monitor grid <span class="check-hint">(off/hidden by default)</span></label>
+              <label class="check-row"><input id="monNotifyParkedReturn" type="checkbox" checked /> Notify by default when a <code>TEMP</code> device returns online</label>
+              <label class="check-row"><input id="monTrackIpHistory" type="checkbox" checked /> Track recent device history per IP (max 12 MACs for shared/test IPs)</label>
             </div>
           </div>
 
@@ -1146,6 +1192,7 @@
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="NEW_HOST" checked /> <span><code>NEW_HOST</code> (joined)</span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="HOST_OFFLINE" checked /> <span><code>HOST_OFFLINE</code> (lost)</span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="HOST_ONLINE" /> <span><code>HOST_ONLINE</code> (returned)</span></label>
+                <label class="check-row"><input type="checkbox" class="act-ev-chk" value="HOST_RETURNED" checked /> <span><code>HOST_RETURNED</code> (TEMP back)</span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="IP_CHANGED" /> <span><code>IP_CHANGED</code></span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="MAC_CHANGED" checked /> <span><code>MAC_CHANGED</code></span></label>
                 <label class="check-row"><input type="checkbox" class="act-ev-chk" value="DUP_MAC" checked /> <span><code>DUP_MAC</code> (conflict)</span></label>
@@ -1327,7 +1374,7 @@
               <div id="fpSavedList" class="profiles-list"></div>
               <div class="form-actions" style="margin-top:10px;flex-wrap:wrap">
                 <button id="fpClearUnkeptBtn" class="btn">Clear Unkept</button>
-                <button id="fpClearAllBtn" class="btn">Discard All</button>
+                <button id="fpDiscardAllBtn" class="btn">Discard All</button>
               </div>
             </fieldset>
           </div>

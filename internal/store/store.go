@@ -19,6 +19,7 @@ type diskState struct {
 	Profiles           []models.NetworkProfile                     `json:"profiles"`
 	Annotations        map[string]models.HostAnnotation            `json:"annotations,omitempty"` // legacy migration field
 	ProfileAnnotations map[string]map[string]models.HostAnnotation `json:"profileAnnotations,omitempty"`
+	ProfileIPHistory   map[string]map[string]models.IPRecord       `json:"profileIpHistory,omitempty"`
 	Snapshots          map[string]models.ScanSummary               `json:"snapshots,omitempty"`
 	Events             map[string][]models.ChangeEvent             `json:"events,omitempty"`
 }
@@ -60,6 +61,7 @@ func defaultDiskState(portable bool) diskState {
 		},
 		Profiles:           []models.NetworkProfile{defaultNetworkProfile()},
 		ProfileAnnotations: map[string]map[string]models.HostAnnotation{DefaultProfileID: {}},
+		ProfileIPHistory:   map[string]map[string]models.IPRecord{DefaultProfileID: {}},
 		Snapshots:          make(map[string]models.ScanSummary),
 		Events:             make(map[string][]models.ChangeEvent),
 	}
@@ -139,6 +141,9 @@ func (s *Store) normalizeState(st *diskState) {
 	}
 	if st.ProfileAnnotations == nil {
 		st.ProfileAnnotations = make(map[string]map[string]models.HostAnnotation)
+	}
+	if st.ProfileIPHistory == nil {
+		st.ProfileIPHistory = make(map[string]map[string]models.IPRecord)
 	}
 	// Migrate legacy flat annotations into Default profile.
 	if len(st.Annotations) > 0 {
@@ -229,7 +234,22 @@ func (s *Store) SaveProfile(p models.NetworkProfile) (models.NetworkProfile, err
 		return p, fmt.Errorf("profile name is required")
 	}
 	if p.ID == "" {
-		p.ID = fmt.Sprintf("net-%d", time.Now().UnixMilli())
+		base := fmt.Sprintf("net-%d", time.Now().UnixNano())
+		candidate := base
+		for n := 1; ; n++ {
+			dup := false
+			for _, existing := range s.state.Profiles {
+				if existing.ID == candidate {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				break
+			}
+			candidate = fmt.Sprintf("%s-%d", base, n)
+		}
+		p.ID = candidate
 	}
 	if p.Monitor.IntervalSec <= 0 {
 		p.Monitor = models.DefaultMonitorConfig()
@@ -268,6 +288,7 @@ func (s *Store) DeleteProfile(id string) error {
 	}
 	s.state.Profiles = next
 	delete(s.state.ProfileAnnotations, id)
+	delete(s.state.ProfileIPHistory, id)
 	delete(s.state.Snapshots, id)
 	delete(s.state.Events, id)
 	if s.state.Settings.ActiveProfileID == id {
@@ -293,9 +314,9 @@ func (s *Store) SetActiveProfile(id string) error {
 	return s.saveLocked()
 }
 
-// HostKey chooses MAC (stable across DHCP leases) when valid, otherwise IP.
+// HostKey chooses normalized MAC (stable across DHCP leases) when valid, otherwise IP.
 func HostKey(mac, ip string) string {
-	m := strings.ToUpper(strings.TrimSpace(mac))
+	m := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(mac), "-", ":"))
 	if m != "" && m != "00:00:00:00:00:00" {
 		return "mac:" + m
 	}
@@ -325,11 +346,194 @@ func (s *Store) SaveAnnotation(ann models.HostAnnotation) error {
 			ann.UplinkParent = prev.UplinkParent
 			ann.UplinkPort = prev.UplinkPort
 		}
+		if !ann.Parked && ann.ParkedNote == "" {
+			ann.Parked = prev.Parked
+			ann.ParkedAt = prev.ParkedAt
+			ann.ParkedNote = prev.ParkedNote
+			ann.NotifyOnReturn = prev.NotifyOnReturn
+		}
 	}
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked {
 		delete(s.state.ProfileAnnotations[pid], ann.Key)
 	} else {
 		s.state.ProfileAnnotations[pid][ann.Key] = ann
+	}
+	return s.saveLocked()
+}
+
+// SetHostParked marks or unmarks a known device as temporarily removed (TEMP/parked)
+// without wiping its alias, color, group, notes, custom type, or uplink.
+func (s *Store) SetHostParked(mac, ip string, parked bool, note string, notifyOnReturn bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileAnnotations[pid] == nil {
+		s.state.ProfileAnnotations[pid] = make(map[string]models.HostAnnotation)
+	}
+	key := HostKey(mac, ip)
+	if key == "" {
+		return nil
+	}
+	ann := s.state.ProfileAnnotations[pid][key]
+	ann.Key = key
+	ann.Parked = parked
+	if parked {
+		ann.ParkedAt = time.Now()
+		ann.ParkedNote = strings.TrimSpace(note)
+		ann.NotifyOnReturn = notifyOnReturn
+	} else {
+		ann.ParkedAt = time.Time{}
+		ann.ParkedNote = ""
+		ann.NotifyOnReturn = false
+	}
+	ann.UpdatedAt = time.Now()
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked {
+		delete(s.state.ProfileAnnotations[pid], key)
+	} else {
+		s.state.ProfileAnnotations[pid][key] = ann
+	}
+	return s.saveLocked()
+}
+
+// RecordIPDevices records observed MAC->IP associations into the active profile's per-IP history
+// (capped at maxEntries per IP, default 12) so shared/test bench IPs keep a lightweight audit trail.
+func (s *Store) RecordIPDevices(hosts []models.Host, maxEntries int) int {
+	if maxEntries <= 0 {
+		maxEntries = 12
+	}
+	if maxEntries > 50 {
+		maxEntries = 50
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileIPHistory[pid] == nil {
+		s.state.ProfileIPHistory[pid] = make(map[string]models.IPRecord)
+	}
+	now := time.Now()
+	changed := 0
+	for _, h := range hosts {
+		ip := strings.TrimSpace(h.IP)
+		mac := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(h.MAC), "-", ":"))
+		if ip == "" || mac == "" || mac == "00:00:00:00:00:00" {
+			continue
+		}
+		name := strings.TrimSpace(h.Alias)
+		if name == "" {
+			name = strings.TrimSpace(h.Hostname)
+		}
+		rec := s.state.ProfileIPHistory[pid][ip]
+		rec.IP = ip
+		idx := -1
+		for i := range rec.History {
+			if strings.EqualFold(rec.History[i].MAC, mac) {
+				idx = i
+				break
+			}
+		}
+		if idx >= 0 {
+			e := rec.History[idx]
+			e.LastSeen = now
+			e.Count++
+			if h.Vendor != "" && h.Vendor != "Unknown" {
+				e.Vendor = h.Vendor
+			}
+			if name != "" {
+				e.Name = name
+			}
+			// Move updated entry to front (most recent first).
+			rec.History = append(rec.History[:idx], rec.History[idx+1:]...)
+			rec.History = append([]models.IPDeviceEntry{e}, rec.History...)
+		} else {
+			entry := models.IPDeviceEntry{
+				MAC:       mac,
+				Vendor:    h.Vendor,
+				Name:      name,
+				FirstSeen: now,
+				LastSeen:  now,
+				Count:     1,
+			}
+			rec.History = append([]models.IPDeviceEntry{entry}, rec.History...)
+			if len(rec.History) > maxEntries {
+				rec.History = rec.History[:maxEntries]
+			}
+		}
+		s.state.ProfileIPHistory[pid][ip] = rec
+		changed++
+	}
+	if changed > 0 {
+		_ = s.saveLocked()
+	}
+	return changed
+}
+
+// GetIPRecord returns the device history and shared/test flag for an IP in the active profile.
+func (s *Store) GetIPRecord(ip string) (models.IPRecord, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	pid := s.activeProfileLocked()
+	m := s.state.ProfileIPHistory[pid]
+	if m == nil {
+		return models.IPRecord{IP: strings.TrimSpace(ip)}, false
+	}
+	rec, ok := m[strings.TrimSpace(ip)]
+	if !ok {
+		return models.IPRecord{IP: strings.TrimSpace(ip)}, false
+	}
+	rec.History = append([]models.IPDeviceEntry(nil), rec.History...)
+	return rec, true
+}
+
+// SetIPShared marks or unmarks an IPv4 address as a Shared / Test / Bench IP in the active profile.
+func (s *Store) SetIPShared(ip string, shared bool, label string) error {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileIPHistory[pid] == nil {
+		s.state.ProfileIPHistory[pid] = make(map[string]models.IPRecord)
+	}
+	rec := s.state.ProfileIPHistory[pid][ip]
+	rec.IP = ip
+	rec.Shared = shared
+	if shared {
+		rec.Label = strings.TrimSpace(label)
+	} else {
+		rec.Label = ""
+	}
+	if !rec.Shared && len(rec.History) == 0 {
+		delete(s.state.ProfileIPHistory[pid], ip)
+	} else {
+		s.state.ProfileIPHistory[pid][ip] = rec
+	}
+	return s.saveLocked()
+}
+
+// ClearIPHistory clears recorded MAC history for an IP (preserving Shared flag if set).
+func (s *Store) ClearIPHistory(ip string) error {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	m := s.state.ProfileIPHistory[pid]
+	if m == nil {
+		return nil
+	}
+	rec, ok := m[ip]
+	if !ok {
+		return nil
+	}
+	rec.History = nil
+	if !rec.Shared {
+		delete(m, ip)
+	} else {
+		m[ip] = rec
 	}
 	return s.saveLocked()
 }
@@ -399,11 +603,17 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	pid := s.activeProfileLocked()
+	if ipm := s.state.ProfileIPHistory[pid]; ipm != nil {
+		if rec, ok := ipm[strings.TrimSpace(h.IP)]; ok {
+			h.SharedIP = rec.Shared
+			h.IPHistoryCount = len(rec.History)
+		}
+	}
 	m := s.state.ProfileAnnotations[pid]
 	if m == nil {
 		return
 	}
-	for _, key := range []string{HostKey(h.MAC, h.IP), "ip:" + h.IP} {
+	for _, key := range []string{HostKey(h.MAC, h.IP), "ip:" + strings.TrimSpace(h.IP)} {
 		if ann, ok := m[key]; ok {
 			h.Alias = ann.Alias
 			h.Notes = ann.Notes
@@ -413,6 +623,9 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 			h.ObservedName = ann.ObservedName
 			h.UplinkParent = ann.UplinkParent
 			h.UplinkPort = ann.UplinkPort
+			h.Parked = ann.Parked
+			h.ParkedNote = ann.ParkedNote
+			h.NotifyOnReturn = ann.NotifyOnReturn
 			if strings.TrimSpace(h.Hostname) == "" && strings.TrimSpace(ann.ObservedName) != "" {
 				h.Hostname = ann.ObservedName
 				h.NameSource = "remembered"
@@ -453,7 +666,12 @@ func (s *Store) LoadSnapshot(profileID string) (models.ScanSummary, bool) {
 		profileID = s.activeProfileLocked()
 	}
 	snap, ok := s.state.Snapshots[profileID]
-	return snap, ok && len(snap.Hosts) > 0
+	if !ok || len(snap.Hosts) == 0 {
+		return models.ScanSummary{}, false
+	}
+	// Deep-copy Hosts slice so callers applying annotations never mutate stored snapshots directly.
+	snap.Hosts = append([]models.Host(nil), snap.Hosts...)
+	return snap, true
 }
 
 func (s *Store) SaveEvents(profileID string, events []models.ChangeEvent) error {

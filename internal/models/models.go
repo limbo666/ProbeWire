@@ -35,6 +35,7 @@ type ServiceInfo struct {
 // Host represents a single discovered device on the LAN.
 type Host struct {
 	IP             string        `json:"ip"`
+	Subnet         string        `json:"subnet,omitempty"`
 	MAC            string        `json:"mac"`
 	Hostname       string        `json:"hostname"`
 	NetBIOSName    string        `json:"netbiosName,omitempty"`
@@ -83,24 +84,51 @@ type Host struct {
 	Group        string `json:"group,omitempty"` // trusted, guest, iot, watchlist, ""
 	Color        string `json:"color,omitempty"` // "", red, amber, green, blue, purple, cyan, gray
 	TypeOverride string `json:"typeOverride,omitempty"`
-	ObservedName string `json:"observedName,omitempty"`
-	NameSource   string `json:"nameSource,omitempty"` // dns, gw-dns, mdns, netbios, ssdp, wsd, llmnr, remembered
-	UplinkParent string `json:"uplinkParent,omitempty"`
-	UplinkPort   string `json:"uplinkPort,omitempty"`
+	ObservedName   string `json:"observedName,omitempty"`
+	NameSource     string `json:"nameSource,omitempty"` // dns, gw-dns, mdns, netbios, ssdp, wsd, llmnr, remembered
+	UplinkParent   string `json:"uplinkParent,omitempty"`
+	UplinkPort     string `json:"uplinkPort,omitempty"`
+	Parked         bool   `json:"parked,omitempty"`
+	ParkedNote     string `json:"parkedNote,omitempty"`
+	NotifyOnReturn bool   `json:"notifyOnReturn,omitempty"`
+	SharedIP       bool   `json:"sharedIp,omitempty"`
+	IPHistoryCount int    `json:"ipHistoryCount,omitempty"`
 }
 
 // HostAnnotation holds user-defined persistent metadata for a device (keyed by MAC or IP).
 type HostAnnotation struct {
-	Key          string    `json:"key"`
-	Alias        string    `json:"alias"`
-	Notes        string    `json:"notes"`
-	Group        string    `json:"group"`
-	Color        string    `json:"color"`
-	TypeOverride string    `json:"typeOverride"`
-	ObservedName string    `json:"observedName,omitempty"`
-	UplinkParent string    `json:"uplinkParent,omitempty"`
-	UplinkPort   string    `json:"uplinkPort,omitempty"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	Key            string    `json:"key"`
+	Alias          string    `json:"alias"`
+	Notes          string    `json:"notes"`
+	Group          string    `json:"group"`
+	Color          string    `json:"color"`
+	TypeOverride   string    `json:"typeOverride"`
+	ObservedName   string    `json:"observedName,omitempty"`
+	UplinkParent   string    `json:"uplinkParent,omitempty"`
+	UplinkPort     string    `json:"uplinkPort,omitempty"`
+	Parked         bool      `json:"parked,omitempty"`
+	ParkedAt       time.Time `json:"parkedAt,omitempty"`
+	ParkedNote     string    `json:"parkedNote,omitempty"`
+	NotifyOnReturn bool      `json:"notifyOnReturn,omitempty"`
+	UpdatedAt      time.Time `json:"updatedAt"`
+}
+
+// IPDeviceEntry records one device (MAC) observed using a specific IPv4 address.
+type IPDeviceEntry struct {
+	MAC       string    `json:"mac"`
+	Vendor    string    `json:"vendor,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	FirstSeen time.Time `json:"firstSeen"`
+	LastSeen  time.Time `json:"lastSeen"`
+	Count     int       `json:"count"`
+}
+
+// IPRecord tracks whether an IP is a Shared/Test/Bench IP and its recent device history.
+type IPRecord struct {
+	IP      string          `json:"ip"`
+	Shared  bool            `json:"shared,omitempty"`
+	Label   string          `json:"label,omitempty"`
+	History []IPDeviceEntry `json:"history,omitempty"`
 }
 
 // NetworkProfile isolates target settings, scan parameters, monitor rules, and optional saved
@@ -274,7 +302,8 @@ type AppSettings struct {
 	PersistEvents          bool          `json:"persistEvents"`      // Opt-in: save event history across runs
 	PersistAnnotations     bool          `json:"persistAnnotations"` // Save aliases, notes, groups, color tags
 	PersistOptions         bool          `json:"persistOptions"`     // Remember last scan options & theme
-	GroupByColor           bool          `json:"groupByColor"`
+	GroupByColor           bool              `json:"groupByColor"`
+	GroupBySubnet          bool              `json:"groupBySubnet,omitempty"`
 	LastTargets            string        `json:"lastTargets"`
 	LastExclude            string        `json:"lastExclude"`
 	OUIUpdatedAt           string        `json:"ouiUpdatedAt"`
@@ -401,24 +430,32 @@ type MonitorConfig struct {
 	TrackMissing    bool         `json:"trackMissing"`    // Emit info event on first missed sweep
 	EmitDupMAC      bool         `json:"emitDupMac"`      // Emit DUP_MAC event when conflict first appears
 	NotifySound     bool         `json:"notifySound"`     // Legacy alias synced with Actions.SoundEnabled
-	KeepOfflineRows bool         `json:"keepOfflineRows"` // Keep offline hosts visible in Monitor grid
-	MinReliableRuns int          `json:"minReliableRuns"` // Minimum Watch cycles before showing reliability rating (default 5)
-	Actions         ActionConfig `json:"actions"`         // Automated event actions (sound/webhook/script)
+	KeepOfflineRows    bool         `json:"keepOfflineRows"`              // Keep offline hosts visible in Monitor grid
+	ShowParkedRows     bool         `json:"showParkedRows,omitempty"`     // Show TEMP/parked rows (hidden by default)
+	NotifyParkedReturn bool         `json:"notifyParkedReturn,omitempty"` // Default notify flag when parking a known device
+	TrackIPHistory     bool         `json:"trackIpHistory,omitempty"`     // Track recent devices seen per IP (non-intrusive history)
+	IPHistoryMax       int          `json:"ipHistoryMax,omitempty"`       // Max devices kept per IP history (default 12)
+	MinReliableRuns    int          `json:"minReliableRuns"`              // Minimum Watch cycles before showing reliability rating (default 5)
+	Actions            ActionConfig `json:"actions"`                      // Automated event actions (sound/webhook/script)
 }
 
 // DefaultMonitorConfig returns reliable engineering defaults (avoids Wi-Fi flapping).
 func DefaultMonitorConfig() MonitorConfig {
 	return MonitorConfig{
-		IntervalSec:     30,
-		GraceCycles:     2,
-		TrackPorts:      true,
-		TrackIPMAC:      true,
-		TrackMissing:    false,
-		EmitDupMAC:      true,
-		NotifySound:     false,
-		KeepOfflineRows: true,
-		MinReliableRuns: 5,
-		Actions:         DefaultActionConfig(),
+		IntervalSec:        30,
+		GraceCycles:        2,
+		TrackPorts:         true,
+		TrackIPMAC:         true,
+		TrackMissing:       false,
+		EmitDupMAC:         true,
+		NotifySound:        false,
+		KeepOfflineRows:    true,
+		ShowParkedRows:     false,
+		NotifyParkedReturn: true,
+		TrackIPHistory:     true,
+		IPHistoryMax:       12,
+		MinReliableRuns:    5,
+		Actions:            DefaultActionConfig(),
 	}
 }
 
@@ -456,6 +493,7 @@ type MonitorStatus struct {
 	NewCount     int       `json:"newCount"`
 	MissingCount int       `json:"missingCount"`
 	OfflineCount int       `json:"offlineCount"`
+	ParkedCount  int       `json:"parkedCount,omitempty"`
 	ChangedCount int       `json:"changedCount"`
 	UnreadEvents int       `json:"unreadEvents"`
 	LastCycleAt  time.Time `json:"lastCycleAt,omitempty"`

@@ -187,6 +187,22 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	// Never treat an aborted / partial scan as a full sweep — avoids false MISS / OFFLINE
+	// states, MissedCount bumps, reliability drops, and spurious offline alerts.
+	if summary.Cancelled {
+		merged := make([]models.Host, 0, len(t.hosts))
+		for _, h := range t.hosts {
+			if h.MonitorState == "offline" && !t.cfg.KeepOfflineRows {
+				continue
+			}
+			merged = append(merged, h)
+		}
+		sort.Slice(merged, func(i, j int) bool {
+			return ipSortKey(merged[i].IP) < ipSortKey(merged[j].IP)
+		})
+		return merged, nil
+	}
+
 	t.cycle++
 	t.lastCycleAt = summary.FinishedAt
 	if t.lastCycleAt.IsZero() {
@@ -268,18 +284,34 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 		if !firstBaseline && t.cfg.TrackIPMAC {
 			if prevKey, ok := t.ipToKey[incoming.IP]; ok && prevKey != key {
 				if prevHost, exists := t.hosts[prevKey]; exists && prevHost.MAC != "" && incoming.MAC != "" && prevHost.MAC != incoming.MAC {
-					record(models.ChangeEvent{
-						Type:     "MAC_CHANGED",
-						Severity: "alert",
-						Key:      key,
-						IP:       incoming.IP,
-						MAC:      incoming.MAC,
-						Name:     bestName(incoming),
-						Vendor:   incoming.Vendor,
-						OldValue: prevHost.MAC,
-						NewValue: incoming.MAC,
-						Details:  fmt.Sprintf("MAC on %s changed %s → %s", incoming.IP, prevHost.MAC, incoming.MAC),
-					})
+					if incoming.SharedIP || prevHost.SharedIP {
+						// Quiet note on Shared/Test/Bench IPs instead of red MAC_CHANGED alert spam.
+						record(models.ChangeEvent{
+							Type:     "IP_DEVICE_SWAP",
+							Severity: "info",
+							Key:      key,
+							IP:       incoming.IP,
+							MAC:      incoming.MAC,
+							Name:     bestName(incoming),
+							Vendor:   incoming.Vendor,
+							OldValue: prevHost.MAC,
+							NewValue: incoming.MAC,
+							Details:  fmt.Sprintf("Test/shared IP %s swapped %s → %s", incoming.IP, prevHost.MAC, incoming.MAC),
+						})
+					} else {
+						record(models.ChangeEvent{
+							Type:     "MAC_CHANGED",
+							Severity: "alert",
+							Key:      key,
+							IP:       incoming.IP,
+							MAC:      incoming.MAC,
+							Name:     bestName(incoming),
+							Vendor:   incoming.Vendor,
+							OldValue: prevHost.MAC,
+							NewValue: incoming.MAC,
+							Details:  fmt.Sprintf("MAC on %s changed %s → %s", incoming.IP, prevHost.MAC, incoming.MAC),
+						})
+					}
 				}
 			}
 		}
@@ -322,7 +354,25 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 		changed := false
 		changeNotes := []string{}
 
-		if !firstBaseline && (prev.MonitorState == "offline") {
+		if prev.Parked {
+			// Device was temporarily removed (TEMP) and has now returned!
+			incoming.Parked = false
+			incoming.ParkedNote = ""
+			incoming.NotifyOnReturn = false
+			changeNotes = append(changeNotes, "Returned from temp removal")
+			if prev.NotifyOnReturn || t.cfg.NotifyParkedReturn {
+				record(models.ChangeEvent{
+					Type:     "HOST_RETURNED",
+					Severity: "warn",
+					Key:      key,
+					IP:       incoming.IP,
+					MAC:      incoming.MAC,
+					Name:     bestName(incoming),
+					Vendor:   incoming.Vendor,
+					Details:  fmt.Sprintf("Temporarily removed device returned online at %s", incoming.IP),
+				})
+			}
+		} else if !firstBaseline && (prev.MonitorState == "offline") {
 			record(models.ChangeEvent{
 				Type:     "HOST_ONLINE",
 				Severity: "info",
@@ -429,6 +479,19 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 			if _, ok := seenKeys[key]; ok {
 				continue
 			}
+			// Temporarily removed (TEMP/parked) known devices stay quiet: no MISS/OFFLINE,
+			// no MissedCount bump, no reliability drop, no alert spam.
+			if h.Parked {
+				h.Online = false
+				h.MonitorState = "parked"
+				if h.ParkedNote != "" {
+					h.LastChange = "Temp: " + h.ParkedNote
+				} else {
+					h.LastChange = "Temp removed"
+				}
+				t.hosts[key] = h
+				continue
+			}
 			h.MissedCount++
 			h.WatchTotal++
 			h.Online = false
@@ -518,6 +581,8 @@ func (t *Tracker) Status(active, sweeping bool, nextSweepSec int) models.Monitor
 	}
 	for _, h := range t.hosts {
 		switch h.MonitorState {
+		case "parked":
+			st.ParkedCount++
 		case "new":
 			st.NewCount++
 			st.OnlineCount++
@@ -538,6 +603,54 @@ func (t *Tracker) Status(active, sweeping bool, nextSweepSec int) models.Monitor
 		}
 	}
 	return st
+}
+
+// SetHostParked toggles the TEMP/parked state on an already-tracked host in memory.
+func (t *Tracker) SetHostParked(mac, ip string, parked bool, note string, notifyOnReturn bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	targetKey := store.HostKey(mac, ip)
+	for k, h := range t.hosts {
+		if k == targetKey || (ip != "" && h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac))) {
+			h.Parked = parked
+			if parked {
+				h.ParkedNote = strings.TrimSpace(note)
+				h.NotifyOnReturn = notifyOnReturn
+				h.Online = false
+				h.MonitorState = "parked"
+				if h.ParkedNote != "" {
+					h.LastChange = "Temp: " + h.ParkedNote
+				} else {
+					h.LastChange = "Temp removed"
+				}
+			} else {
+				h.ParkedNote = ""
+				h.NotifyOnReturn = false
+				if h.MonitorState == "parked" {
+					if h.Online {
+						h.MonitorState = "online"
+					} else {
+						h.MonitorState = "offline"
+					}
+					h.LastChange = ""
+				}
+			}
+			t.hosts[k] = h
+		}
+	}
+}
+
+// SetIPShared updates the Shared/Test/Bench IP flag on tracked hosts sharing ip.
+func (t *Tracker) SetIPShared(ip string, shared bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	ip = strings.TrimSpace(ip)
+	for k, h := range t.hosts {
+		if h.IP == ip {
+			h.SharedIP = shared
+			t.hosts[k] = h
+		}
+	}
 }
 
 // UpdateAnnotation updates an already-tracked host's alias/notes/group/color in memory.

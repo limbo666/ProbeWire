@@ -4,10 +4,16 @@ const el = (id) => document.getElementById(id);
 
 const DEVICE_TYPES = ['router', 'ap', 'switch', 'pc', 'server', 'mobile', 'camera', 'iot', 'printer', 'nas', 'media', 'vm', 'unknown'];
 
-const COLOR_ORDER = ['red', 'amber', 'green', 'blue', 'purple', 'cyan', 'gray', ''];
+const COLOR_ORDER = [
+  'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'teal', 'cyan',
+  'sky', 'blue', 'indigo', 'purple', 'pink', 'brown', 'gray', ''
+];
 const COLOR_LABELS = {
-  '': 'None', red: 'Red', amber: 'Amber', green: 'Green',
-  blue: 'Blue', purple: 'Purple', cyan: 'Cyan', gray: 'Gray'
+  '': 'None',
+  red: 'Red', orange: 'Orange', amber: 'Amber', yellow: 'Yellow',
+  lime: 'Lime', green: 'Green', teal: 'Teal', cyan: 'Cyan',
+  sky: 'Sky', blue: 'Blue', indigo: 'Indigo', purple: 'Purple',
+  pink: 'Pink', brown: 'Brown', gray: 'Gray'
 };
 
 const state = {
@@ -23,6 +29,7 @@ const state = {
     persistAnnotations: true,
     persistOptions: true,
     groupByColor: false,
+    groupBySubnet: false,
     monitor: {
       intervalSec: 30, graceCycles: 2, trackPorts: true, trackIpMac: true,
       trackMissing: false, emitDupMac: true, keepOfflineRows: true
@@ -46,6 +53,7 @@ const state = {
   sortKey: 'ip',
   sortAsc: true,
   filters: {
+    subnets: new Set(),  // empty = all
     states: new Set(),   // empty = all
     types: new Set(),
     vendors: new Set(),
@@ -294,6 +302,10 @@ function readMonitorConfig() {
     emitDupMac: el('monEmitDupMac').checked,
     notifySound: actions.soundEnabled,
     keepOfflineRows: el('monKeepOffline').checked,
+    showParkedRows: !!el('monShowParked')?.checked,
+    notifyParkedReturn: el('monNotifyParkedReturn') ? !!el('monNotifyParkedReturn').checked : true,
+    trackIpHistory: el('monTrackIpHistory') ? !!el('monTrackIpHistory').checked : true,
+    ipHistoryMax: 12,
     actions
   };
 }
@@ -310,6 +322,9 @@ function applyMonitorConfigToUI(mc) {
   el('monTrackMissing').checked = !!mc.trackMissing;
   el('monEmitDupMac').checked = mc.emitDupMac !== false;
   el('monKeepOffline').checked = mc.keepOfflineRows !== false;
+  if (el('monShowParked')) el('monShowParked').checked = !!mc.showParkedRows;
+  if (el('monNotifyParkedReturn')) el('monNotifyParkedReturn').checked = mc.notifyParkedReturn !== false;
+  if (el('monTrackIpHistory')) el('monTrackIpHistory').checked = mc.trackIpHistory !== false;
   const ac = { ...(mc.actions || {}) };
   if (mc.notifySound) ac.soundEnabled = true;
   applyActionConfigToUI(ac);
@@ -351,6 +366,7 @@ function applySettingsToOptionsUI(s) {
   if (el('setCloseAction')) el('setCloseAction').value = closeAct;
   getApp()?.GetAutoStart?.().then((on) => { if (el('setAutoStart')) el('setAutoStart').checked = !!on; });
   el('groupByColorChk').checked = !!s.groupByColor;
+  if (el('groupBySubnetChk')) el('groupBySubnetChk').checked = !!s.groupBySubnet;
   el('setPersistResults').checked = !!s.persistResults;
   el('setPersistEvents').checked = !!s.persistEvents;
   el('setPersistAnnotations').checked = s.persistAnnotations !== false;
@@ -905,6 +921,7 @@ function stateBadge(h) {
     case 'changed': return '<span class="state-pill state-changed">CHANGED</span>';
     case 'missing': return `<span class="state-pill state-missing">MISS ${h.missedCount || 1}</span>`;
     case 'offline': return '<span class="state-pill state-offline">OFFLINE</span>';
+    case 'parked': return '<span class="state-pill state-parked">TEMP</span>';
     case 'baseline': return '<span class="state-pill state-baseline">BASE</span>';
     default: return '<span class="state-pill state-online">ONLINE</span>';
   }
@@ -1000,8 +1017,8 @@ function openColorPicker(ip, anchorBtn) {
     return `<button class="color-swatch-btn ${cls}" data-c="${c}" title="${COLOR_LABELS[c]}"></button>`;
   }).join('');
   const rect = anchorBtn.getBoundingClientRect();
-  picker.style.left = `${Math.min(rect.left, window.innerWidth - 210)}px`;
-  picker.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 40)}px`;
+  picker.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 216))}px`;
+  picker.style.top = `${Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 68))}px`;
   picker.classList.remove('hidden');
   picker.querySelectorAll('button').forEach((b) => {
     b.addEventListener('click', (e) => {
@@ -1012,9 +1029,68 @@ function openColorPicker(ip, anchorBtn) {
   });
 }
 
+function hostSubnet(h) {
+  if (h?.subnet) return String(h.subnet);
+  const ip = String(h?.ip || '').trim();
+  const m = /^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/.exec(ip);
+  return m ? `${m[1]}.0/24` : '';
+}
+
+function getDistinctSubnets() {
+  const set = new Set();
+  for (const h of state.hosts.values()) {
+    const s = hostSubnet(h);
+    if (s) set.add(s);
+  }
+  return Array.from(set).sort((a, b) => ipNum(a.split('/')[0]) - ipNum(b.split('/')[0]));
+}
+
+function renderSubnetPillBar() {
+  const bar = el('subnetPillBar');
+  const grpWrap = el('groupBySubnetWrap');
+  if (!bar) return;
+  const subs = getDistinctSubnets();
+  const isMulti = subs.length >= 2;
+  if (grpWrap) grpWrap.classList.toggle('hidden', !isMulti);
+  if (!isMulti) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  const hosts = Array.from(state.hosts.values());
+  const isOnline = (h) => h.online !== false && h.monitorState !== 'offline' && h.monitorState !== 'missing';
+  const totalOnline = hosts.filter(isOnline).length;
+  const sel = state.filters.subnets;
+  const allActive = sel.size === 0;
+  const allWarn = totalOnline < hosts.length;
+  const pills = [
+    `<button type="button" class="subnet-pill mono ${allActive ? 'is-active' : (allWarn ? 'is-warn' : 'is-all-ok')}" data-sub-pill=""><span class="subnet-pill-dot"></span>All (${totalOnline}/${hosts.length})</button>`
+  ];
+  for (const s of subs) {
+    const sh = hosts.filter((h) => hostSubnet(h) === s);
+    const on = sh.filter(isOnline).length;
+    const active = sel.size === 1 && sel.has(s);
+    const cls = active ? 'is-active' : (on < sh.length ? 'is-warn' : 'is-all-ok');
+    pills.push(`<button type="button" class="subnet-pill mono ${cls}" data-sub-pill="${esc(s)}" title="Filter to ${esc(s)} (${on} online of ${sh.length})"><span class="subnet-pill-dot"></span>${esc(s)} (${on}/${sh.length})</button>`);
+  }
+  bar.innerHTML = pills.join('');
+  bar.classList.remove('hidden');
+  bar.querySelectorAll('[data-sub-pill]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.subPill;
+      state.filters.subnets.clear();
+      if (val) state.filters.subnets.add(val);
+      updateFilterBadge();
+      renderTable();
+      if (!el('filtersPanel')?.classList.contains('hidden')) renderFilterPanel();
+    });
+  });
+}
+
 function countActiveFilters() {
   const f = state.filters;
   let n = 0;
+  if (f.subnets.size) n += f.subnets.size;
   if (f.states.size) n += f.states.size;
   if (f.types.size) n += f.types.size;
   if (f.vendors.size) n += f.vendors.size;
@@ -1040,6 +1116,7 @@ function updateFilterBadge() {
 }
 
 function clearAllFilters() {
+  state.filters.subnets.clear();
   state.filters.states.clear();
   state.filters.types.clear();
   state.filters.vendors.clear();
@@ -1089,7 +1166,12 @@ function renderFilterPanel() {
     });
   };
 
-  const stateLabels = { baseline: 'BASE', online: 'ONLINE', new: 'NEW', changed: 'CHANGED', missing: 'MISS', offline: 'OFFLINE' };
+  const stateLabels = { baseline: 'BASE', online: 'ONLINE', new: 'NEW', changed: 'CHANGED', missing: 'MISS', offline: 'OFFLINE', parked: 'TEMP' };
+  const subnetMap = countBy((h) => hostSubnet(h) || '(unknown)');
+  const hasMultiSub = getDistinctSubnets().length >= 2;
+  el('fpColSubnet')?.classList.toggle('hidden', !hasMultiSub);
+  el('fpGrid')?.classList.toggle('has-subnets', hasMultiSub);
+  if (hasMultiSub) renderCheckList('fpListSubnet', subnetMap, state.filters.subnets);
   const stateMap = countBy((h) => h.monitorState || (h.online ? 'online' : 'offline'));
   const typeMap = countBy((h) => h.deviceType || 'unknown');
   const vendorMap = countBy((h) => h.vendor || 'Unknown');
@@ -1142,6 +1224,13 @@ function filteredHosts() {
   const dupOnly = el('filterDupChk').checked;
 
   let arr = Array.from(state.hosts.values());
+  const showParked = !!state.settings?.monitor?.showParkedRows || f.states.has('parked');
+  if (!showParked) {
+    arr = arr.filter((h) => !h.parked && h.monitorState !== 'parked');
+  }
+  if (f.subnets.size) {
+    arr = arr.filter((h) => f.subnets.has(hostSubnet(h) || '(unknown)'));
+  }
   if (f.states.size) {
     arr = arr.filter((h) => f.states.has(h.monitorState || (h.online ? 'online' : 'offline')));
   }
@@ -1162,21 +1251,28 @@ function filteredHosts() {
 
   if (q) {
     arr = arr.filter((h) => [
-      h.ip, h.mac, h.vendor, h.alias, h.hostname, h.netbiosName, h.mdnsHostname,
+      h.ip, hostSubnet(h), h.mac, h.vendor, h.alias, h.hostname, h.netbiosName, h.mdnsHostname,
       h.upnpName, h.upnpModel, h.httpTitle, h.sshBanner, h.deviceType, h.group,
       h.color, h.notes, h.monitorState, h.lastChange, (h.openPorts || []).join(' ')
     ].join(' ').toLowerCase().includes(q));
   }
 
   const groupByColor = el('groupByColorChk').checked;
-  const stateRank = { new: 1, changed: 2, offline: 3, missing: 4, online: 5, baseline: 6 };
+  const groupBySubnet = !!el('groupBySubnetChk')?.checked && getDistinctSubnets().length >= 2;
+  const stateRank = { new: 1, changed: 2, offline: 3, missing: 4, online: 5, baseline: 6, parked: 7 };
   const dir = state.sortAsc ? 1 : -1;
   arr.sort((a, b) => {
+    if (groupBySubnet) {
+      const sa = hostSubnet(a);
+      const sb = hostSubnet(b);
+      if (sa !== sb) return ipNum(sa.split('/')[0]) - ipNum(sb.split('/')[0]);
+    }
     if (groupByColor) {
       const cr = colorRank(a.color) - colorRank(b.color);
       if (cr !== 0) return cr;
     }
     switch (state.sortKey) {
+      case 'subnet': return (ipNum(hostSubnet(a).split('/')[0]) - ipNum(hostSubnet(b).split('/')[0])) * dir || (ipNum(a.ip) - ipNum(b.ip));
       case 'color': return (colorRank(a.color) - colorRank(b.color)) * dir || (ipNum(a.ip) - ipNum(b.ip));
       case 'ip': return (ipNum(a.ip) - ipNum(b.ip)) * dir;
       case 'rttMs': return ((a.rttMs || 0) - (b.rttMs || 0)) * dir;
@@ -1194,7 +1290,15 @@ function rttCls(ms) { return !ms || ms <= 0 ? 'tag-muted' : (ms < 15 ? 'rtt-ok' 
 
 function updateSummary() {
   const arr = Array.from(state.hosts.values());
-  const online = arr.filter((h) => h.online !== false && h.monitorState !== 'offline' && h.monitorState !== 'missing').length;
+  const parkedCnt = arr.filter((h) => h.parked || h.monitorState === 'parked').length;
+  const parkedBtn = el('showParkedBtn');
+  if (parkedBtn) {
+    const showing = !!state.settings?.monitor?.showParkedRows;
+    parkedBtn.classList.toggle('hidden', parkedCnt === 0);
+    parkedBtn.classList.toggle('is-active', showing);
+    parkedBtn.textContent = showing ? `TEMP: ${parkedCnt} (shown)` : `TEMP: ${parkedCnt} (hidden)`;
+  }
+  const online = arr.filter((h) => !h.parked && h.monitorState !== 'parked' && h.online !== false && h.monitorState !== 'offline' && h.monitorState !== 'missing').length;
   el('tabHostCount').textContent = String(online);
   const ports = arr.reduce((s, h) => s + (h.openPorts?.length || 0), 0);
   const dur = state.lastSummary ? (state.lastSummary.durationMs >= 1000 ? `${(state.lastSummary.durationMs / 1000).toFixed(2)}s` : `${state.lastSummary.durationMs}ms`) : '—';
@@ -1448,6 +1552,7 @@ const MONITOR_COLS = [
   { id: 'state', label: 'State', sort: 'monitorState', cls: '' },
   { id: 'color', label: 'Color', sort: 'color', cls: 'col-color', title: 'Click any swatch to assign a color group tag; click header to sort by color' },
   { id: 'ip', label: 'IP Address', sort: 'ip', cls: '', locked: true },
+  { id: 'subnet', label: 'Subnet', sort: 'subnet', cls: 'mono', autoSubnet: true, title: 'Appears automatically when hosts span 2+ subnets' },
   { id: 'name', label: 'Name / Title', sort: 'name', cls: '' },
   { id: 'mac', label: 'MAC Address', sort: 'mac', cls: '' },
   { id: 'vendor', label: 'Vendor', sort: 'vendor', cls: '' },
@@ -1475,13 +1580,14 @@ function getHiddenColumnSet() {
   return new Set(saved.filter((id) => MONITOR_COL_MAP.has(id) && !MONITOR_COL_MAP.get(id).locked));
 }
 
-function getVisibleColumns(showRel) {
+function getVisibleColumns(showRel, showSubnet) {
   const hidden = getHiddenColumnSet();
   return getColumnOrder()
     .filter((id) => {
       const def = MONITOR_COL_MAP.get(id);
       if (!def || hidden.has(id)) return false;
       if (def.autoRel && !showRel) return false;
+      if (def.autoSubnet && !showSubnet) return false;
       return true;
     })
     .map((id) => MONITOR_COL_MAP.get(id));
@@ -1526,7 +1632,7 @@ function renderColumnsPanel() {
     return `<div class="col-item">
       <label class="col-item-label">
         <input type="checkbox" data-col-chk="${id}" ${checked ? 'checked' : ''} ${c.locked ? 'disabled' : ''} />
-        <span>${esc(c.label)}${c.autoRel ? ' <span class="tag-muted" style="font-size:10px">(auto)</span>' : ''}</span>
+        <span>${esc(c.label)}${(c.autoRel || c.autoSubnet) ? ' <span class="tag-muted" style="font-size:10px">(auto)</span>' : ''}</span>
       </label>
       <span class="col-item-move">
         <button type="button" data-col-up="${i}" ${i === 0 ? 'disabled' : ''} title="Move left">↑</button>
@@ -1624,10 +1730,13 @@ function renderTable() {
   const tbody = el('hostTableBody');
   const empty = el('emptyState');
 
-  // Auto-show Reliability column ONLY once Watch has gathered enough sweeps (unless user hid it).
+  // Auto-show Reliability column once Watch has gathered enough sweeps, and Subnet column for 2+ subnets.
   const showRel = Array.from(state.hosts.values()).some((h) => !!h.reliabilityLabel);
-  const cols = getVisibleColumns(showRel);
+  const subs = getDistinctSubnets();
+  const showSubnet = subs.length >= 2;
+  const cols = getVisibleColumns(showRel, showSubnet);
   renderTableHeader(cols);
+  renderSubnetPillBar();
 
   if (state.hosts.size === 0) {
     tbody.innerHTML = '';
@@ -1640,16 +1749,31 @@ function renderTable() {
   }
   empty.classList.add('hidden');
 
+  const groupBySubnet = !!el('groupBySubnetChk')?.checked && showSubnet;
+  const subStats = new Map();
+  if (groupBySubnet) {
+    for (const h of rows) {
+      const s = hostSubnet(h) || '(unknown)';
+      const st = subStats.get(s) || { total: 0, online: 0 };
+      st.total++;
+      if (h.online !== false && h.monitorState !== 'offline' && h.monitorState !== 'missing') st.online++;
+      subStats.set(s, st);
+    }
+  }
+  let lastSubGroup = null;
+
   tbody.innerHTML = rows.map((h) => {
     const sel = state.selectedIP === h.ip ? 'selected' : '';
     const mState = h.monitorState || '';
-    const rowCls = h.probing ? 'row-probing' : (mState === 'new' ? 'row-new' : mState === 'changed' ? 'row-changed' : mState === 'missing' ? 'row-missing' : mState === 'offline' ? 'row-offline' : '');
+    const rowCls = h.probing ? 'row-probing' : (mState === 'parked' || h.parked ? 'row-parked' : (mState === 'new' ? 'row-new' : mState === 'changed' ? 'row-changed' : mState === 'missing' ? 'row-missing' : mState === 'offline' ? 'row-offline' : ''));
     const swCls = h.color ? `c-tag-${h.color}` : 'c-tag-none';
     const isDupIP = /(ip conflict|conflict:\s*\d)/i.test(h.lastChange || '');
     const ipTags = [];
     if (h.isSelf) ipTags.push('<span class="tag tag-self" title="This PC">SELF</span>');
     if (h.isGateway) ipTags.push('<span class="tag tag-gw" title="Default Gateway">GW</span>');
     if (isDupIP) ipTags.push('<span class="tag tag-dup-ip" title="IP conflict detected (multiple MACs on this IP)">DUP IP</span>');
+    if (h.sharedIp) ipTags.push(`<button type="button" class="tag tag-ip-test" data-ip-hist="${esc(h.ip)}" title="Shared / Test IP — click to view device history">${h.ipHistoryCount > 0 ? `TEST ${h.ipHistoryCount}` : 'TEST'}</button>`);
+    else if (h.ipHistoryCount >= 2) ipTags.push(`<button type="button" class="tag tag-ip-hist" data-ip-hist="${esc(h.ip)}" title="${h.ipHistoryCount} different devices observed on this IP — click for history">HIST ${h.ipHistoryCount}</button>`);
     const macTags = [];
     if (h.randomizedMac) macTags.push('<span class="tag tag-priv" title="Randomized / Locally Administered MAC">PRIV</span>');
     if (h.duplicateMac) macTags.push('<span class="tag tag-dup-mac" title="Shared / Duplicate MAC across multiple IPs">DUP MAC</span>');
@@ -1678,6 +1802,7 @@ function renderTable() {
       state: `<td>${stateBadge(h)}</td>`,
       color: `<td class="color-cell"><button class="color-swatch-btn ${swCls}" data-color-ip="${esc(h.ip)}" title="Color: ${COLOR_LABELS[h.color || '']} (click to change)"></button></td>`,
       ip: `<td class="mono ip-cell" data-open-ip="${esc(h.ip)}" title="Double-click to open ${esc(webUrl)} in default browser">${esc(h.ip)}${ipTags.join('')}</td>`,
+      subnet: `<td class="mono tag-muted">${esc(hostSubnet(h) || '—')}</td>`,
       name: `<td class="name-cell" data-edit-ip="${esc(h.ip)}" title="${rawName ? `${esc(rawName)} — ` : ''}Double-click to edit alias, group, color, type &amp; notes">${nameCell}</td>`,
       mac: `<td class="mono">${esc(h.mac || '—')}${macTags.join('')}</td>`,
       vendor: `<td title="${esc(h.vendor)}">${esc(h.vendor || '—')}</td>`,
@@ -1687,7 +1812,16 @@ function renderTable() {
       ports: `<td class="mono" title="${esc(ports)}">${esc(ports)}</td>`,
       via: `<td class="mono tag-muted">${viaOrChange}</td>`
     };
-    return `<tr data-ip="${esc(h.ip)}" class="${sel} ${rowCls}">${cols.map((c) => cellMap[c.id] || '').join('')}</tr>`;
+    let prefix = '';
+    if (groupBySubnet) {
+      const s = hostSubnet(h) || '(unknown)';
+      if (s !== lastSubGroup) {
+        lastSubGroup = s;
+        const st = subStats.get(s) || { total: 0, online: 0 };
+        prefix = `<tr class="subnet-group-row"><td colspan="${cols.length}" class="mono">${esc(s)}<span class="subnet-group-meta">${st.online} / ${st.total} online</span></td></tr>`;
+      }
+    }
+    return `${prefix}<tr data-ip="${esc(h.ip)}" class="${sel} ${rowCls}">${cols.map((c) => cellMap[c.id] || '').join('')}</tr>`;
   }).join('');
 
   tbody.querySelectorAll('[data-color-ip]').forEach((btn) => {
@@ -1715,6 +1849,17 @@ function renderTable() {
     });
   });
 
+  tbody.querySelectorAll('[data-ip-hist]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const ip = btn.dataset.ipHist;
+      selectRowInPlace(ip);
+      await setInspectorEnabled(true, true);
+      renderInspector();
+      el('inspIpHistBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  });
+
   tbody.querySelectorAll('[data-edit-ip]').forEach((td) => {
     td.addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -1722,7 +1867,7 @@ function renderTable() {
     });
   });
 
-  tbody.querySelectorAll('tr').forEach((tr) => {
+  tbody.querySelectorAll('tr[data-ip]').forEach((tr) => {
     const ip = tr.dataset.ip;
     // Toggle .selected in place so the DOM node survives between clicks — required for dblclick!
     tr.addEventListener('click', () => { selectRowInPlace(ip); renderInspector(); });
@@ -1735,6 +1880,10 @@ function renderTable() {
       const hObj = state.hosts.get(ip);
       const muteBtn = el('ctxMuteBtn');
       if (muteBtn && hObj) muteBtn.textContent = isHostActionMuted(hObj) ? 'Unmute Actions for Host' : 'Mute Actions for Host';
+      const parkBtn = el('ctxParkBtn');
+      if (parkBtn && hObj) parkBtn.textContent = hObj.parked ? 'Restore from TEMP' : 'Mark Temp Removed…';
+      const shBtn = el('ctxSharedIpBtn');
+      if (shBtn && hObj) shBtn.textContent = hObj.sharedIp ? 'Unmark Shared / Test IP' : 'Mark as Shared / Test IP';
       el('ctxColorRow').innerHTML = COLOR_ORDER.map((c) => `<button class="color-swatch-btn ${c ? `c-tag-${c}` : 'c-tag-none'}" data-ctx-color="${c}" title="${COLOR_LABELS[c]}"></button>`).join('');
       el('ctxColorRow').querySelectorAll('button').forEach((cb) => cb.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -1787,8 +1936,11 @@ function renderInspector() {
   el('inspIP').textContent = h.ip;
   el('inspSub').textContent = displayName(h) || h.vendor || 'Discovered host';
 
+  const parkBanner = h.parked
+    ? `<div class="park-banner"><span><strong>TEMP REMOVED</strong>${h.parkedNote ? ` — ${esc(h.parkedNote)}` : ''}${h.notifyOnReturn ? ' <span class="tag-muted">(notify on return)</span>' : ''}</span><button id="inspRestoreParkBtn" type="button" class="btn btn-sm">Restore</button></div>`
+    : '';
   const conf = h.typeConfidence ? `${h.deviceType} (${h.typeConfidence}%)` : h.deviceType;
-  el('insp-overview').innerHTML = `<table class="kv-table">
+  el('insp-overview').innerHTML = `${parkBanner}<table class="kv-table">
     ${kvRow('Monitor State', `${stateBadge(h)}${h.lastChange ? ` <span class="tag-muted">${esc(h.lastChange)}</span>` : ''}`)}
     ${kvRow('Color Group', `<span class="color-swatch-btn ${h.color ? `c-tag-${h.color}` : 'c-tag-none'}" style="cursor:default"></span> ${esc(COLOR_LABELS[h.color || ''])}`)}
     ${kvRow('Alias', esc(h.alias || '—'))}
@@ -1804,7 +1956,13 @@ function renderInspector() {
       : (h.watchTotal > 0 ? `<span class="tag-muted">Collecting (${h.watchSeen}/${h.watchTotal} sweeps)</span>` : '—'))}
     ${kvRow('Discovery', esc((h.discoveryModes || []).join(', ')), true)}
     ${kvRow('First / Last', `${esc(h.firstSeen ? new Date(h.firstSeen).toLocaleTimeString() : '—')} / ${esc(h.lastSeen ? new Date(h.lastSeen).toLocaleTimeString() : '—')}`, true)}
-  </table>`;
+  </table><div id="inspIpHistBox"></div>`;
+
+  el('inspRestoreParkBtn')?.addEventListener('click', async () => {
+    await getApp()?.SetHostParked(h.mac || '', h.ip, false, '', false);
+    toast(`${h.ip} restored from TEMP`, 2200);
+  });
+  renderInspectorIPHistory(h);
 
   el('insp-services').innerHTML = `<table class="kv-table">
     ${kvRow('DNS PTR', esc(h.hostname || '—'), true)}
@@ -1871,6 +2029,56 @@ function renderInspector() {
   });
   el('actWoL').disabled = !h.mac;
   renderInspectorSNMP(h.ip);
+}
+
+async function renderInspectorIPHistory(h) {
+  const box = el('inspIpHistBox');
+  if (!box || !h) return;
+  if (!h.sharedIp && (h.ipHistoryCount || 0) < 2) {
+    box.innerHTML = '';
+    return;
+  }
+  const rec = await getApp()?.GetIPHistory(h.ip);
+  if (!rec || el('inspIpHistBox') !== box) return;
+  const hist = rec.history || [];
+  box.innerHTML = `<div class="ip-hist-box">
+    <div class="ip-hist-head">
+      <span>${rec.shared ? 'Shared / Test IP' : 'IP Device History'} (${hist.length})</span>
+      <span class="ip-hist-actions">
+        <button id="inspToggleSharedBtn" type="button" class="link-mini">${rec.shared ? 'Unmark Test IP' : 'Mark Test IP'}</button>
+        ${hist.length ? '<button id="inspClearHistBtn" type="button" class="link-mini">Clear</button>' : ''}
+      </span>
+    </div>
+    ${hist.length ? `<table class="port-mini-table"><thead><tr><th>MAC</th><th>Vendor / Name</th><th class="col-num">Seen</th><th>Last</th></tr></thead><tbody>
+      ${hist.map((e) => `<tr><td class="mono">${esc(e.mac)}</td><td>${esc(e.name || e.vendor || 'Unknown')}</td><td class="col-num mono">${e.count || 1}</td><td class="mono tag-muted">${e.lastSeen ? esc(new Date(e.lastSeen).toLocaleDateString()) : '—'}</td></tr>`).join('')}
+    </tbody></table>` : '<div class="tag-muted" style="font-size:11px">No device swaps recorded yet.</div>'}
+  </div>`;
+  el('inspToggleSharedBtn')?.addEventListener('click', async () => {
+    await getApp()?.SetIPShared(h.ip, !rec.shared, '');
+    toast(!rec.shared ? `${h.ip} marked as Shared / Test IP` : `${h.ip} unmarked`, 2200);
+    renderInspectorIPHistory({ ...h, sharedIp: !rec.shared });
+  });
+  el('inspClearHistBtn')?.addEventListener('click', async () => {
+    await getApp()?.ClearIPHistory(h.ip);
+    toast(`Cleared device history for ${h.ip}`, 2200);
+    box.innerHTML = '';
+  });
+}
+
+let parkModalTarget = null;
+function openParkModal(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  parkModalTarget = h;
+  el('parkHostMeta').textContent = `${h.ip}  ·  ${h.mac || 'no MAC'}${displayName(h) ? `  ·  ${displayName(h)}` : ''}`;
+  el('parkNoteInput').value = h.parkedNote || '';
+  el('parkNotifyChk').checked = state.settings?.monitor?.notifyParkedReturn !== false;
+  el('parkModal').classList.remove('hidden');
+  el('parkNoteInput').focus();
+}
+function closeParkModal() {
+  parkModalTarget = null;
+  el('parkModal')?.classList.add('hidden');
 }
 
 function renderInspectorSNMP(ip) {
@@ -1940,6 +2148,15 @@ async function runSNMPQuery(targetIP, comm, withIf) {
       }
     }
     if (out) out.textContent = lines.join('\n');
+    if (el('toolSnmpArpChk')?.checked) {
+      try {
+        const enriched = await app?.EnrichRemoteMACsFromRouter(ip, community);
+        if (out) out.textContent += `\n\nRouter ARP enrichment: updated ${enriched || 0} remote host(s) with MAC/Vendor.`;
+        if (enriched > 0) toast(`Enriched ${enriched} remote host(s) from router ARP`, 3000);
+      } catch (ae) {
+        if (out) out.textContent += `\n\nRouter ARP error: ${ae}`;
+      }
+    }
     if (state.selectedIP === ip) renderInspectorSNMP(ip);
     toast(`SNMP ${info.version} info loaded for ${ip}`, 2600);
   } catch (e) {
@@ -2327,8 +2544,10 @@ const TOPO_COLORS = {
     missing: '#ea580c', offline: '#d13438', synthetic: '#6b7280'
   },
   tag: {
-    red: '#ef4444', amber: '#f59e0b', green: '#22c55e', blue: '#3b82f6',
-    purple: '#a855f7', cyan: '#06b6d4', gray: '#71717a', '': '#52525b'
+    red: '#ef4444', orange: '#ea580c', amber: '#f59e0b', yellow: '#eab308',
+    lime: '#84cc16', green: '#22c55e', teal: '#0d9488', cyan: '#06b6d4',
+    sky: '#0284c7', blue: '#3b82f6', indigo: '#6366f1', purple: '#a855f7',
+    pink: '#ec4899', brown: '#9a6539', gray: '#71717a', '': '#52525b'
   },
   type: {
     wan: '#3b82f6', router: '#2563eb', switch: '#0284c7', ap: '#06b6d4',
@@ -2538,7 +2757,7 @@ function renderTopologySVG() {
     const p = pos.get(n.id);
     if (!p) return '';
     const accent = topoAccentColor(n, mode);
-    const hay = [n.label, n.ip, n.mac, n.vendor, n.deviceType, n.hostname, n.monitorState].join(' ').toLowerCase();
+    const hay = [n.label, n.ip, n.subnet, n.mac, n.vendor, n.deviceType, n.hostname, n.monitorState].join(' ').toLowerCase();
     const isMatch = q ? hay.includes(q) : false;
     const isDim = q && !isMatch && n.tier > 1;
     const sel = state.topoSelectedId === n.id;
@@ -2546,7 +2765,7 @@ function renderTopologySVG() {
     const badge = n.isGateway ? 'GW' : (n.isSelf ? 'SELF' : (n.duplicateMac ? 'DUP' : (n.monitorState === 'new' ? 'NEW' : (!n.synthetic && !n.online ? 'OFF' : ''))));
     const badgeFill = badge === 'GW' ? '#16a34a' : (badge === 'SELF' ? '#0284c7' : (badge === 'DUP' ? '#9333ea' : (badge === 'NEW' ? '#d29922' : (badge === 'OFF' ? '#dc2626' : '#0e639c'))));
     const rttStr = (!n.synthetic && n.rttMs > 0) ? `${n.rttMs.toFixed(n.rttMs < 10 ? 1 : 0)}ms` : '';
-    const sub = n.ip && n.ip !== n.label ? n.ip : (n.deviceType === 'wan' ? 'External' : (n.vendor ? topoTrunc(n.vendor, 20) : n.deviceType));
+    const sub = n.deviceType === 'segment' ? (n.subnet ? 'Subnet segment' : 'Logical L2 bus') : (n.ip && n.ip !== n.label ? n.ip : (n.deviceType === 'wan' ? 'External' : (n.vendor ? topoTrunc(n.vendor, 20) : n.deviceType)));
 
     return `<g class="${cls}" data-topo-id="${esc(n.id)}" transform="translate(${p.x}, ${p.y})">
       <rect class="topo-node-box" width="${NODE_W}" height="${NODE_H}" rx="4" />
@@ -2714,359 +2933,6 @@ function bindTopologyPanZoom() {
     zoomTopologyBy(factor);
   }, { passive: false });
 }
-
-function bindEvents() {
-  document.querySelectorAll('.app-header .tab[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
-  document.querySelectorAll('.prefs-cat').forEach((b) => b.addEventListener('click', () => switchPrefsCat(b.dataset.pcat)));
-  document.querySelectorAll('.insp-tab').forEach((b) => b.addEventListener('click', () => switchInspTab(b.dataset.insp)));
-
-  // Ctrl+, opens Options, Esc closes popups
-  window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key === ',') { e.preventDefault(); openOptionsWindow('general'); }
-    if (e.key === 'Escape') {
-      el('optionsWindow').classList.add('hidden');
-      el('colorPicker').classList.add('hidden');
-      el('typePicker').classList.add('hidden');
-      el('filtersPanel').classList.add('hidden');
-      el('ctxMenu').classList.add('hidden');
-    el('subnetsPanel')?.classList.add('hidden');
-      closeHelpPopover();
-      closeHostNoteModal();
-      closeHostRuleModal();
-      el('closeConfirmModal')?.classList.add('hidden');
-      el('columnsPanel')?.classList.add('hidden');
-    }
-  });
-
-  el('netProfileSelect').addEventListener('change', () => handleSwitchProfile(el('netProfileSelect').value));
-  el('adapterSelect').addEventListener('change', handleAdapterSelectionChange);
-  el('adapterSubnetsBtn')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const panel = el('subnetsPanel');
-    if (!panel) return;
-    if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
-    renderSubnetsPanel();
-    const r = e.currentTarget.getBoundingClientRect();
-    panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 380))}px`;
-    panel.style.top = `${r.bottom + 4}px`;
-    panel.classList.remove('hidden');
-  });
-  el('subnetsPanel')?.addEventListener('click', (e) => e.stopPropagation());
-  el('subnetsCloseBtn')?.addEventListener('click', () => el('subnetsPanel')?.classList.add('hidden'));
-  el('subnetsAllBtn')?.addEventListener('click', async () => {
-    const a = activeAdapterObj();
-    if (!a) return;
-    const all = a.allSubnets || a.cidr;
-    el('targetsInput').value = all;
-    el('optTargets').value = all;
-    el('newProfTargets').value = all;
-    await persistAdapterChoice(a, all);
-    renderSubnetsPanel();
-    toast(`Selected all subnets on ${a.name}: ${all}`, 2500);
-  });
-  el('subnetsResetBtn')?.addEventListener('click', async () => {
-    const a = activeAdapterObj();
-    if (!a) return;
-    el('targetsInput').value = a.cidr;
-    el('optTargets').value = a.cidr;
-    el('newProfTargets').value = a.cidr;
-    if (el('subnetsExtraInput')) el('subnetsExtraInput').value = '';
-    await persistAdapterChoice(a, a.cidr);
-    renderSubnetsPanel();
-  });
-  el('subnetsExtraInput')?.addEventListener('input', async () => {
-    const a = activeAdapterObj();
-    if (!a) return;
-    const picked = [];
-    el('subnetsList')?.querySelectorAll('input[data-sub-cidr]:checked').forEach((cb) => {
-      if (!picked.includes(cb.dataset.subCidr)) picked.push(cb.dataset.subCidr);
-    });
-    const extraToks = el('subnetsExtraInput').value.split(/[,;\n\r]+/).map((s) => s.trim()).filter(Boolean);
-    for (const et of extraToks) {
-      if (!picked.includes(et)) picked.push(et);
-    }
-    const spec = picked.length ? picked.join(', ') : a.cidr;
-    el('targetsInput').value = spec;
-    el('optTargets').value = spec;
-    el('newProfTargets').value = spec;
-    await persistAdapterChoice(a, spec);
-  });
-  el('targetsInput').addEventListener('input', () => {
-    el('optTargets').value = el('targetsInput').value;
-    const a = activeAdapterObj();
-    if (a) persistAdapterChoice(a, el('targetsInput').value);
-  });
-  el('optTargets').addEventListener('input', () => {
-    el('targetsInput').value = el('optTargets').value;
-    const a = activeAdapterObj();
-    if (a) persistAdapterChoice(a, el('optTargets').value);
-  });
-  el('watchIntervalSelect').addEventListener('change', () => { el('monIntervalInput').value = el('watchIntervalSelect').value; });
-
-  el('refreshAdaptersBtn').addEventListener('click', loadAdapters);
-  el('profileSelect').addEventListener('change', () => applyProfile(el('profileSelect').value));
-  el('scanBtn').addEventListener('click', startScan);
-  el('watchBtn').addEventListener('click', toggleWatch);
-  el('stopBtn').addEventListener('click', () => { getApp()?.StopMonitor(); setStatus('Stopping…', 'busy'); });
-  el('openOptionsBtn').addEventListener('click', () => openOptionsWindow('general'));
-  el('statusFpBtn')?.addEventListener('click', () => openOptionsWindow('fingerprints'));
-  el('fpAutoMatchChk')?.addEventListener('change', async () => {
-    await getApp()?.SetFingerprintAutoMatch(el('fpAutoMatchChk').checked);
-    toast(el('fpAutoMatchChk').checked ? 'Auto-match enabled' : 'Auto-match disabled');
-  });
-  el('fpDetectBtn')?.addEventListener('click', loadFingerprintsUI);
-  el('fpSaveCurrentBtn')?.addEventListener('click', async () => {
-    const name = el('fpCurName').value.trim();
-    if (!name) return toast('Enter a name for this network', 2500);
-    try {
-      await getApp()?.SaveCurrentFingerprint(el('adapterSelect').value || '', name, el('fpCurNotes').value.trim(), el('fpCurKeep').checked, null);
-      await loadFingerprintsUI();
-      toast(`Network "${name}" saved to program folder`);
-    } catch (e) { toast(`Save failed: ${e}`, 3500); }
-  });
-  el('fpClearUnkeptBtn')?.addEventListener('click', async () => {
-    if (!confirm('Discard all unkept / temporary network fingerprints?')) return;
-    const n = await getApp()?.ClearUnkeptFingerprints();
-    await loadFingerprintsUI();
-    toast(`Cleared ${n || 0} unkept network(s)`);
-  });
-  el('fpClearAllBtn')?.addEventListener('click', async () => {
-    if (!confirm('Discard ALL saved network fingerprints and their remarks?')) return;
-    await getApp()?.ClearAllFingerprints();
-    await loadFingerprintsUI();
-    toast('All saved network fingerprints discarded');
-  });
-  el('optsCloseBtn').addEventListener('click', () => el('optionsWindow').classList.add('hidden'));
-  el('optsCancelBtn').addEventListener('click', () => el('optionsWindow').classList.add('hidden'));
-  el('optsApplyBtn').addEventListener('click', () => saveOptions(false));
-  el('optsOkBtn').addEventListener('click', () => saveOptions(true));
-  el('optsResetBtn').addEventListener('click', async () => {
-    if (!confirm('Reset all settings, profiles, and saved snapshots to factory defaults?')) return;
-    await getApp()?.ResetAllSettings();
-    await loadProfilesAndSession();
-    applySettingsToOptionsUI(state.settings);
-    toast('All settings reset to defaults');
-  });
-
-  // Network Profile create / update
-  el('createProfileBtn').addEventListener('click', async () => {
-    const name = el('newProfName').value.trim();
-    if (!name) return toast('Enter a profile name', 2500);
-    const sc = readScanConfig();
-    const mc = readMonitorConfig();
-    try {
-      const saved = await getApp()?.SaveProfile({
-        name,
-        description: el('newProfDesc').value.trim(),
-        adapterName: sc.adapterName,
-        targets: el('newProfTargets').value.trim() || sc.targets,
-        exclude: sc.exclude,
-        scanProfile: sc.profile,
-        portPreset: sc.portPreset,
-        customPorts: sc.customPorts,
-        timeoutMs: sc.timeoutMs,
-        retries: sc.retries,
-        concurrency: sc.concurrency,
-        monitor: mc
-      });
-      el('newProfName').value = '';
-      el('newProfDesc').value = '';
-      await handleSwitchProfile(saved.id);
-    } catch (e) { toast(`Create failed: ${e}`, 3500); }
-  });
-  el('updateActiveProfileBtn').addEventListener('click', async () => {
-    const cur = activeProfileObj();
-    const sc = readScanConfig();
-    const mc = readMonitorConfig();
-    try {
-      await getApp()?.SaveProfile({
-        ...cur,
-        adapterName: sc.adapterName, targets: sc.targets, exclude: sc.exclude,
-        scanProfile: sc.profile, portPreset: sc.portPreset, customPorts: sc.customPorts,
-        timeoutMs: sc.timeoutMs, retries: sc.retries, concurrency: sc.concurrency, monitor: mc
-      });
-      state.profiles = await getApp()?.ListProfiles();
-      renderProfilesUI();
-      toast(`Updated profile: ${cur.name}`);
-    } catch (e) { toast(`Update failed: ${e}`, 3500); }
-  });
-
-  // Persistence & Backup actions
-  el('openDataDirBtn').addEventListener('click', () => getApp()?.OpenDataFolder());
-  el('exportBackupBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportBackup(); if (p) toast(`Backup saved: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
-  el('importBackupBtn').addEventListener('click', async () => {
-    try {
-      const ok = await getApp()?.ImportBackup();
-      if (ok) { await loadProfilesAndSession(); applySettingsToOptionsUI(state.settings); toast('Backup restored'); }
-    } catch (e) { toast(`${e}`, 3500); }
-  });
-  el('clearResultsBtn').addEventListener('click', async () => {
-    await getApp()?.ClearSavedResults();
-    state.hosts.clear(); state.lastSummary = null; state.reportSource = 'none'; state.reportAt = 0; state.selectedIP = null;
-    state.topoGraph = null; state.topoSelectedId = null; state.topoFirstFitDone = false;
-    renderTable(); renderInspector(); applyReportModeUI(); renderTopologySVG(); await refreshEvents();
-    toast('Saved results & events cleared');
-  });
-
-  // OUI update
-  el('updateOuiBtn').addEventListener('click', async () => {
-    const btn = el('updateOuiBtn'); btn.disabled = true; btn.textContent = 'Updating…';
-    try {
-      await getApp()?.UpdateOUIDB();
-      const s = await getApp()?.GetSettings();
-      el('ouiCountText').textContent = `${Number(s.ouiCount || 0).toLocaleString()} entries`;
-      el('statusOui').textContent = `OUI: ${Number(s.ouiCount || 0).toLocaleString()}`;
-      el('ouiUpdatedText').textContent = s.ouiUpdatedAt || 'Just now';
-      toast('OUI database updated');
-    } catch (e) { toast(`OUI update failed: ${e}`, 4000); }
-    finally { btn.disabled = false; btn.textContent = 'Update OUI Database Online'; }
-  });
-
-  // Diag window
-  el('openDiagBtn').addEventListener('click', () => openDiagWindow('', false));
-  el('toolOpenDiagBtn').addEventListener('click', () => openDiagWindow(el('toolPingIP').value.trim(), false));
-  el('diagCloseBtn').addEventListener('click', () => { stopDiag(); el('diagWindow').classList.add('hidden'); });
-  el('diagStartBtn').addEventListener('click', startDiag);
-  el('diagStopBtn').addEventListener('click', stopDiag);
-  el('diagClearBtn').addEventListener('click', clearDiag);
-  el('diagCopyBtn').addEventListener('click', () => {
-    const st = state.diagStats;
-    if (!st) return toast('No diagnostic data yet', 2000);
-    const lines = [
-      `ProbeWire Host Diagnostic — ${st.target} (${st.resolvedIp})`,
-      `Verdict: ${st.verdict} | Reliability: ${st.reliabilityPct}% | Loss: ${st.lossPct}% (${st.sent}/${st.received}/${st.lost})`,
-      `RTT Min/Avg/Max: ${st.minMs}/${st.avgMs}/${st.maxMs} ms | Jitter: ${st.jitterMs} ms`,
-      ...state.diagSamples.slice(-100).map((s) => `${new Date(s.timestamp).toLocaleTimeString()} #${s.seq} ${s.reachable ? 'OK' : 'LOST'} ICMP=${s.icmpOk ? s.rttMs + 'ms' : 'timeout'} ARP=${s.arpOk ? s.mac : '-'} TCP=${s.tcpState || '-'}`)
-    ];
-    copyText(lines.join('\n'), 'Diagnostic report copied');
-  });
-  makeDraggable(el('diagWindow'), el('diagDragHandle'));
-
-  el('baselineBtn').addEventListener('click', async () => { await getApp()?.ResetBaseline(); toast('Current online hosts locked as baseline'); });
-  el('stateHelpBtn').addEventListener('click', () => el('stateLegend').classList.toggle('hidden'));
-  el('themeToggleBtn').addEventListener('click', async () => {
-    applyTheme(state.settings.theme === 'dark' ? 'light' : 'dark', state.settings.density);
-    await getApp()?.SaveSettings(state.settings);
-  });
-
-  ['searchInput','groupByColorChk','filterPrivateChk','filterDupChk']
-    .forEach((id) => { el(id).addEventListener('input', () => { updateFilterBadge(); renderTable(); }); el(id).addEventListener('change', () => { updateFilterBadge(); renderTable(); }); });
-
-  // Multi-select Display Filters popover
-  el('filtersBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleFiltersPanel(); });
-  el('fpCloseBtn').addEventListener('click', () => el('filtersPanel').classList.add('hidden'));
-  el('fpClearAllBtn').addEventListener('click', clearAllFilters);
-  el('clearFiltersQuickBtn').addEventListener('click', clearAllFilters);
-  el('fpSearchVendor').addEventListener('input', renderFilterPanel);
-  el('fpSearchName').addEventListener('input', renderFilterPanel);
-  el('filtersPanel').addEventListener('click', (e) => e.stopPropagation());
-  document.querySelectorAll('[data-fp-all]').forEach((b) => b.addEventListener('click', () => {
-    const k = b.dataset.fpAll;
-    const hosts = Array.from(state.hosts.values());
-    if (k === 'state') state.filters.states = new Set(hosts.map((h) => h.monitorState || (h.online ? 'online' : 'offline')));
-    if (k === 'type') state.filters.types = new Set(hosts.map((h) => h.deviceType || 'unknown'));
-    if (k === 'vendor') state.filters.vendors = new Set(hosts.map((h) => h.vendor || 'Unknown'));
-    if (k === 'name') state.filters.names = new Set(hosts.map((h) => displayName(h) || '(unnamed)'));
-    renderFilterPanel(); renderTable();
-  }));
-  document.querySelectorAll('[data-fp-none]').forEach((b) => b.addEventListener('click', () => {
-    const k = b.dataset.fpNone;
-    if (k === 'state') state.filters.states.clear();
-    if (k === 'type') state.filters.types.clear();
-    if (k === 'vendor') state.filters.vendors.clear();
-    if (k === 'name') state.filters.names.clear();
-    renderFilterPanel(); renderTable();
-  }));
-
-  document.querySelectorAll('#view-monitor .data-grid thead th.sortable').forEach((th) => {
-    th.addEventListener('click', () => {
-      const k = th.dataset.sort;
-      if (state.sortKey === k) state.sortAsc = !state.sortAsc; else { state.sortKey = k; state.sortAsc = true; }
-      renderTable();
-    });
-  });
-
-  el('toggleInspectorBtn')?.addEventListener('click', async () => {
-    const next = !!state.settings?.inspectorDisabled;
-    await setInspectorEnabled(next, true);
-    toast(next ? 'Details pane enabled' : 'Details pane hidden (stays closed on row click)', 2000);
-  });
-  el('closeInspectorBtn').addEventListener('click', async () => {
-    await setInspectorEnabled(false, false);
-    toast('Details pane closed — click "Details: Off" to re-enable', 2400);
-  });
-  const cur = () => state.selectedIP ? state.hosts.get(state.selectedIP) : null;
-  el('actWeb').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenURL(webUrlForHost(h)); });
-  el('actRDP').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenRDP(h.ip); });
-  el('actSMB').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenSMB(h.ip); });
-  el('actSSH').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenSSH(h.ip); });
-  el('actWoL').addEventListener('click', async () => { const h = cur(); if (h?.mac) { try { await getApp()?.WakeOnLAN(h.mac, '255.255.255.255', 9); toast(`WoL sent to ${h.mac}`); } catch (e) { toast(`${e}`, 3000); } } });
-  el('actPing').addEventListener('click', () => { const h = cur(); if (h) openDiagWindow(h.ip, true, (h.openPorts || []).includes(80) ? '80' : ''); });
-
-  // Events tab
-  el('evSearchInput').addEventListener('input', renderEvents);
-  el('evTypeFilter').addEventListener('change', renderEvents);
-  el('evUnreadOnly')?.addEventListener('change', renderEvents);
-  el('eventsTableBody')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-ev-toggle]');
-    if (!btn) return;
-    toggleEventRead(Number(btn.dataset.evToggle));
-  });
-  el('eventsTableBody')?.addEventListener('dblclick', (e) => {
-    const tr = e.target.closest('tr[data-ev-id]');
-    if (!tr || e.target.closest('button[data-ev-toggle]')) return;
-    toggleEventRead(Number(tr.dataset.evId));
-  });
-  el('evAckBtn').addEventListener('click', async () => {
-    await getApp()?.AcknowledgeEvents();
-    await refreshEvents();
-    toast('All events marked read');
-  });
-  el('evClearBtn').addEventListener('click', async () => { await getApp()?.ClearEvents(); await refreshEvents(); toast('Events cleared'); });
-  el('evExportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportEventsCSV(); if (p) toast(`Saved: ${p}`); } catch (e) { toast(`${e}`, 3000); } });
-  el('evExportJsonBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportEventsJSON(); if (p) toast(`Saved: ${p}`); } catch (e) { toast(`${e}`, 3000); } });
-
-  // Export & menus
-  el('exportBtn').addEventListener('click', (e) => { e.stopPropagation(); el('exportDropdown').classList.toggle('hidden'); });
-  el('typePicker')?.addEventListener('click', (e) => e.stopPropagation());
-  el('colorPicker')?.addEventListener('click', (e) => e.stopPropagation());
-  document.addEventListener('click', () => {
-    el('exportDropdown').classList.add('hidden');
-    el('topoExportDropdown')?.classList.add('hidden');
-    el('ctxMenu').classList.add('hidden');
-    el('subnetsPanel')?.classList.add('hidden');
-    el('colorPicker').classList.add('hidden');
-    el('typePicker').classList.add('hidden');
-    el('filtersPanel').classList.add('hidden');
-    el('columnsPanel')?.classList.add('hidden');
-    closeHelpPopover();
-  });
-  el('exportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportCSV(); if (p) toast(`Saved CSV: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
-  el('exportJsonBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportJSON(); if (p) toast(`Saved JSON: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
-
-  el('ctxMenu').querySelectorAll('[data-ctx]').forEach((btn) => btn.addEventListener('click', async () => {
-    const h = state.ctxIP ? state.hosts.get(state.ctxIP) : null;
-    if (!h) return;
-    switch (btn.dataset.ctx) {
-      case 'web': getApp()?.OpenURL(webUrlForHost(h)); break;
-      case 'rdp': getApp()?.OpenRDP(h.ip); break;
-      case 'smb': getApp()?.OpenSMB(h.ip); break;
-      case 'ssh': getApp()?.OpenSSH(h.ip); break;
-      case 'wol': if (h.mac) { await getApp()?.WakeOnLAN(h.mac, '255.255.255.255', 9); toast(`WoL sent to ${h.mac}`); } break;
-      case 'refresh-host': await refreshSingleHost(h.ip); break;
-      case 'diag': openDiagWindow(h.ip, true, (h.openPorts || []).includes(80) ? '80' : ''); break;
-      case 'conflict': runConflictCheck(h.ip); break;
-      case 'snmp': switchTab('tools'); await runSNMPQuery(h.ip); break;
-      case 'set-type': openTypePicker(h.ip, null); break;
-      case 'edit-notes': openHostNoteModal(h.ip); break;
-      case 'details': await setInspectorEnabled(true, true); break;
-      case 'toggle-mute': await toggleMuteHostActions(h.ip); break;
-      case 'host-rule': openHostRuleModal(h.ip); break;
-      case 'copy-ip': copyText(h.ip, 'IP copied'); break;
-      case 'copy-mac': h.mac && copyText(h.mac, 'MAC copied'); break;
-      case 'copy-json': copyText(JSON.stringify(h, null, 2), 'JSON copied'); break;
-    }
-  }));
 
 // ── Context-Sensitive ? Help Popover ─────────────────────────────────────────
 const HELP_CONTENT = {
@@ -3442,6 +3308,386 @@ async function runConflictCheck(targetIP) {
   }
 }
 
+function bindEvents() {
+  document.querySelectorAll('.app-header .tab[data-tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  document.querySelectorAll('.prefs-cat').forEach((b) => b.addEventListener('click', () => switchPrefsCat(b.dataset.pcat)));
+  document.querySelectorAll('.insp-tab').forEach((b) => b.addEventListener('click', () => switchInspTab(b.dataset.insp)));
+
+  // Ctrl+, opens Options, Esc closes popups
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === ',') { e.preventDefault(); openOptionsWindow('general'); }
+    if (e.key === 'Escape') {
+      el('optionsWindow').classList.add('hidden');
+      el('colorPicker').classList.add('hidden');
+      el('typePicker').classList.add('hidden');
+      el('filtersPanel').classList.add('hidden');
+      el('ctxMenu').classList.add('hidden');
+    el('subnetsPanel')?.classList.add('hidden');
+      closeHelpPopover();
+      closeHostNoteModal();
+      closeHostRuleModal();
+      el('closeConfirmModal')?.classList.add('hidden');
+      closeParkModal();
+      el('columnsPanel')?.classList.add('hidden');
+    }
+  });
+
+  el('netProfileSelect').addEventListener('change', () => handleSwitchProfile(el('netProfileSelect').value));
+  el('adapterSelect').addEventListener('change', handleAdapterSelectionChange);
+  el('adapterSubnetsBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const panel = el('subnetsPanel');
+    if (!panel) return;
+    if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+    renderSubnetsPanel();
+    const r = e.currentTarget.getBoundingClientRect();
+    panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 380))}px`;
+    panel.style.top = `${r.bottom + 4}px`;
+    panel.classList.remove('hidden');
+  });
+  el('subnetsPanel')?.addEventListener('click', (e) => e.stopPropagation());
+  el('subnetsCloseBtn')?.addEventListener('click', () => el('subnetsPanel')?.classList.add('hidden'));
+  el('subnetsAllBtn')?.addEventListener('click', async () => {
+    const a = activeAdapterObj();
+    if (!a) return;
+    const all = a.allSubnets || a.cidr;
+    el('targetsInput').value = all;
+    el('optTargets').value = all;
+    el('newProfTargets').value = all;
+    await persistAdapterChoice(a, all);
+    renderSubnetsPanel();
+    toast(`Selected all subnets on ${a.name}: ${all}`, 2500);
+  });
+  el('subnetsResetBtn')?.addEventListener('click', async () => {
+    const a = activeAdapterObj();
+    if (!a) return;
+    el('targetsInput').value = a.cidr;
+    el('optTargets').value = a.cidr;
+    el('newProfTargets').value = a.cidr;
+    if (el('subnetsExtraInput')) el('subnetsExtraInput').value = '';
+    await persistAdapterChoice(a, a.cidr);
+    renderSubnetsPanel();
+  });
+  el('subnetsExtraInput')?.addEventListener('input', async () => {
+    const a = activeAdapterObj();
+    if (!a) return;
+    const picked = [];
+    el('subnetsList')?.querySelectorAll('input[data-sub-cidr]:checked').forEach((cb) => {
+      if (!picked.includes(cb.dataset.subCidr)) picked.push(cb.dataset.subCidr);
+    });
+    const extraToks = el('subnetsExtraInput').value.split(/[,;\n\r]+/).map((s) => s.trim()).filter(Boolean);
+    for (const et of extraToks) {
+      if (!picked.includes(et)) picked.push(et);
+    }
+    const spec = picked.length ? picked.join(', ') : a.cidr;
+    el('targetsInput').value = spec;
+    el('optTargets').value = spec;
+    el('newProfTargets').value = spec;
+    await persistAdapterChoice(a, spec);
+  });
+  el('targetsInput').addEventListener('input', () => {
+    el('optTargets').value = el('targetsInput').value;
+    const a = activeAdapterObj();
+    if (a) persistAdapterChoice(a, el('targetsInput').value);
+  });
+  el('optTargets').addEventListener('input', () => {
+    el('targetsInput').value = el('optTargets').value;
+    const a = activeAdapterObj();
+    if (a) persistAdapterChoice(a, el('optTargets').value);
+  });
+  el('watchIntervalSelect').addEventListener('change', () => { el('monIntervalInput').value = el('watchIntervalSelect').value; });
+
+  el('refreshAdaptersBtn').addEventListener('click', loadAdapters);
+  el('profileSelect').addEventListener('change', () => applyProfile(el('profileSelect').value));
+  el('scanBtn').addEventListener('click', startScan);
+  el('watchBtn').addEventListener('click', toggleWatch);
+  el('stopBtn').addEventListener('click', () => { getApp()?.StopMonitor(); setStatus('Stopping…', 'busy'); });
+  el('openOptionsBtn').addEventListener('click', () => openOptionsWindow('general'));
+  el('statusFpBtn')?.addEventListener('click', () => openOptionsWindow('fingerprints'));
+  el('fpAutoMatchChk')?.addEventListener('change', async () => {
+    await getApp()?.SetFingerprintAutoMatch(el('fpAutoMatchChk').checked);
+    toast(el('fpAutoMatchChk').checked ? 'Auto-match enabled' : 'Auto-match disabled');
+  });
+  el('fpDetectBtn')?.addEventListener('click', loadFingerprintsUI);
+  el('fpSaveCurrentBtn')?.addEventListener('click', async () => {
+    const name = el('fpCurName').value.trim();
+    if (!name) return toast('Enter a name for this network', 2500);
+    try {
+      await getApp()?.SaveCurrentFingerprint(el('adapterSelect').value || '', name, el('fpCurNotes').value.trim(), el('fpCurKeep').checked, null);
+      await loadFingerprintsUI();
+      toast(`Network "${name}" saved to program folder`);
+    } catch (e) { toast(`Save failed: ${e}`, 3500); }
+  });
+  el('fpClearUnkeptBtn')?.addEventListener('click', async () => {
+    if (!confirm('Discard all unkept / temporary network fingerprints?')) return;
+    const n = await getApp()?.ClearUnkeptFingerprints();
+    await loadFingerprintsUI();
+    toast(`Cleared ${n || 0} unkept network(s)`);
+  });
+  el('fpDiscardAllBtn')?.addEventListener('click', async () => {
+    if (!confirm('Discard ALL saved network fingerprints and their remarks?')) return;
+    await getApp()?.ClearAllFingerprints();
+    await loadFingerprintsUI();
+    toast('All saved network fingerprints discarded');
+  });
+  el('optsCloseBtn').addEventListener('click', () => el('optionsWindow').classList.add('hidden'));
+  el('optsCancelBtn').addEventListener('click', () => el('optionsWindow').classList.add('hidden'));
+  el('optsApplyBtn').addEventListener('click', () => saveOptions(false));
+  el('optsOkBtn').addEventListener('click', () => saveOptions(true));
+  el('optsResetBtn').addEventListener('click', async () => {
+    if (!confirm('Reset all settings, profiles, and saved snapshots to factory defaults?')) return;
+    await getApp()?.ResetAllSettings();
+    await loadProfilesAndSession();
+    applySettingsToOptionsUI(state.settings);
+    toast('All settings reset to defaults');
+  });
+
+  // Network Profile create / update
+  el('createProfileBtn').addEventListener('click', async () => {
+    const name = el('newProfName').value.trim();
+    if (!name) return toast('Enter a profile name', 2500);
+    const sc = readScanConfig();
+    const mc = readMonitorConfig();
+    try {
+      const saved = await getApp()?.SaveProfile({
+        name,
+        description: el('newProfDesc').value.trim(),
+        adapterName: sc.adapterName,
+        targets: el('newProfTargets').value.trim() || sc.targets,
+        exclude: sc.exclude,
+        scanProfile: sc.profile,
+        portPreset: sc.portPreset,
+        customPorts: sc.customPorts,
+        timeoutMs: sc.timeoutMs,
+        retries: sc.retries,
+        concurrency: sc.concurrency,
+        monitor: mc
+      });
+      el('newProfName').value = '';
+      el('newProfDesc').value = '';
+      await handleSwitchProfile(saved.id);
+    } catch (e) { toast(`Create failed: ${e}`, 3500); }
+  });
+  el('updateActiveProfileBtn').addEventListener('click', async () => {
+    const cur = activeProfileObj();
+    const sc = readScanConfig();
+    const mc = readMonitorConfig();
+    try {
+      await getApp()?.SaveProfile({
+        ...cur,
+        adapterName: sc.adapterName, targets: sc.targets, exclude: sc.exclude,
+        scanProfile: sc.profile, portPreset: sc.portPreset, customPorts: sc.customPorts,
+        timeoutMs: sc.timeoutMs, retries: sc.retries, concurrency: sc.concurrency, monitor: mc
+      });
+      state.profiles = await getApp()?.ListProfiles();
+      renderProfilesUI();
+      toast(`Updated profile: ${cur.name}`);
+    } catch (e) { toast(`Update failed: ${e}`, 3500); }
+  });
+
+  // Persistence & Backup actions
+  el('openDataDirBtn').addEventListener('click', () => getApp()?.OpenDataFolder());
+  el('exportBackupBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportBackup(); if (p) toast(`Backup saved: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
+  el('importBackupBtn').addEventListener('click', async () => {
+    try {
+      const ok = await getApp()?.ImportBackup();
+      if (ok) { await loadProfilesAndSession(); applySettingsToOptionsUI(state.settings); toast('Backup restored'); }
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('clearResultsBtn').addEventListener('click', async () => {
+    await getApp()?.ClearSavedResults();
+    state.hosts.clear(); state.lastSummary = null; state.reportSource = 'none'; state.reportAt = 0; state.selectedIP = null;
+    state.topoGraph = null; state.topoSelectedId = null; state.topoFirstFitDone = false;
+    renderTable(); renderInspector(); applyReportModeUI(); renderTopologySVG(); await refreshEvents();
+    toast('Saved results & events cleared');
+  });
+
+  // OUI update
+  el('updateOuiBtn').addEventListener('click', async () => {
+    const btn = el('updateOuiBtn'); btn.disabled = true; btn.textContent = 'Updating…';
+    try {
+      await getApp()?.UpdateOUIDB();
+      const s = await getApp()?.GetSettings();
+      el('ouiCountText').textContent = `${Number(s.ouiCount || 0).toLocaleString()} entries`;
+      el('statusOui').textContent = `OUI: ${Number(s.ouiCount || 0).toLocaleString()}`;
+      el('ouiUpdatedText').textContent = s.ouiUpdatedAt || 'Just now';
+      toast('OUI database updated');
+    } catch (e) { toast(`OUI update failed: ${e}`, 4000); }
+    finally { btn.disabled = false; btn.textContent = 'Update OUI Database Online'; }
+  });
+
+  // Diag window
+  el('openDiagBtn').addEventListener('click', () => openDiagWindow('', false));
+  el('toolOpenDiagBtn').addEventListener('click', () => openDiagWindow(el('toolPingIP').value.trim(), false));
+  el('diagCloseBtn').addEventListener('click', () => { stopDiag(); el('diagWindow').classList.add('hidden'); });
+  el('diagStartBtn').addEventListener('click', startDiag);
+  el('diagStopBtn').addEventListener('click', stopDiag);
+  el('diagClearBtn').addEventListener('click', clearDiag);
+  el('diagCopyBtn').addEventListener('click', () => {
+    const st = state.diagStats;
+    if (!st) return toast('No diagnostic data yet', 2000);
+    const lines = [
+      `ProbeWire Host Diagnostic — ${st.target} (${st.resolvedIp})`,
+      `Verdict: ${st.verdict} | Reliability: ${st.reliabilityPct}% | Loss: ${st.lossPct}% (${st.sent}/${st.received}/${st.lost})`,
+      `RTT Min/Avg/Max: ${st.minMs}/${st.avgMs}/${st.maxMs} ms | Jitter: ${st.jitterMs} ms`,
+      ...state.diagSamples.slice(-100).map((s) => `${new Date(s.timestamp).toLocaleTimeString()} #${s.seq} ${s.reachable ? 'OK' : 'LOST'} ICMP=${s.icmpOk ? s.rttMs + 'ms' : 'timeout'} ARP=${s.arpOk ? s.mac : '-'} TCP=${s.tcpState || '-'}`)
+    ];
+    copyText(lines.join('\n'), 'Diagnostic report copied');
+  });
+  makeDraggable(el('diagWindow'), el('diagDragHandle'));
+
+  el('baselineBtn').addEventListener('click', async () => { await getApp()?.ResetBaseline(); toast('Current online hosts locked as baseline'); });
+  el('stateHelpBtn').addEventListener('click', () => el('stateLegend').classList.toggle('hidden'));
+  el('themeToggleBtn').addEventListener('click', async () => {
+    applyTheme(state.settings.theme === 'dark' ? 'light' : 'dark', state.settings.density);
+    await getApp()?.SaveSettings(state.settings);
+  });
+
+  ['searchInput','groupByColorChk','groupBySubnetChk','filterPrivateChk','filterDupChk']
+    .forEach((id) => {
+      const node = el(id);
+      if (!node) return;
+      node.addEventListener('input', () => { updateFilterBadge(); renderTable(); });
+      node.addEventListener('change', () => {
+        if (id === 'groupBySubnetChk') {
+          state.settings.groupBySubnet = !!node.checked;
+          getApp()?.SaveSettings(state.settings).catch(() => {});
+        }
+        updateFilterBadge();
+        renderTable();
+      });
+    });
+
+  // Multi-select Display Filters popover
+  el('filtersBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleFiltersPanel(); });
+  el('fpCloseBtn').addEventListener('click', () => el('filtersPanel').classList.add('hidden'));
+  el('fpClearAllBtn').addEventListener('click', clearAllFilters);
+  el('clearFiltersQuickBtn').addEventListener('click', clearAllFilters);
+  el('fpSearchVendor').addEventListener('input', renderFilterPanel);
+  el('fpSearchName').addEventListener('input', renderFilterPanel);
+  el('filtersPanel').addEventListener('click', (e) => e.stopPropagation());
+  document.querySelectorAll('[data-fp-all]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.fpAll;
+    const hosts = Array.from(state.hosts.values());
+    if (k === 'subnet') state.filters.subnets = new Set(hosts.map((h) => hostSubnet(h) || '(unknown)'));
+    if (k === 'state') state.filters.states = new Set(hosts.map((h) => h.monitorState || (h.online ? 'online' : 'offline')));
+    if (k === 'type') state.filters.types = new Set(hosts.map((h) => h.deviceType || 'unknown'));
+    if (k === 'vendor') state.filters.vendors = new Set(hosts.map((h) => h.vendor || 'Unknown'));
+    if (k === 'name') state.filters.names = new Set(hosts.map((h) => displayName(h) || '(unnamed)'));
+    renderFilterPanel(); renderTable();
+  }));
+  document.querySelectorAll('[data-fp-none]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.fpNone;
+    if (k === 'subnet') state.filters.subnets.clear();
+    if (k === 'state') state.filters.states.clear();
+    if (k === 'type') state.filters.types.clear();
+    if (k === 'vendor') state.filters.vendors.clear();
+    if (k === 'name') state.filters.names.clear();
+    renderFilterPanel(); renderTable();
+  }));
+
+  document.querySelectorAll('#view-monitor .data-grid thead th.sortable').forEach((th) => {
+    th.addEventListener('click', () => {
+      const k = th.dataset.sort;
+      if (state.sortKey === k) state.sortAsc = !state.sortAsc; else { state.sortKey = k; state.sortAsc = true; }
+      renderTable();
+    });
+  });
+
+  el('toggleInspectorBtn')?.addEventListener('click', async () => {
+    const next = !!state.settings?.inspectorDisabled;
+    await setInspectorEnabled(next, true);
+    toast(next ? 'Details pane enabled' : 'Details pane hidden (stays closed on row click)', 2000);
+  });
+  el('closeInspectorBtn').addEventListener('click', async () => {
+    await setInspectorEnabled(false, false);
+    toast('Details pane closed — click "Details: Off" to re-enable', 2400);
+  });
+  const cur = () => state.selectedIP ? state.hosts.get(state.selectedIP) : null;
+  el('actWeb').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenURL(webUrlForHost(h)); });
+  el('actRDP').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenRDP(h.ip); });
+  el('actSMB').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenSMB(h.ip); });
+  el('actSSH').addEventListener('click', () => { const h = cur(); if (h) getApp()?.OpenSSH(h.ip); });
+  el('actWoL').addEventListener('click', async () => { const h = cur(); if (h?.mac) { try { await getApp()?.WakeOnLAN(h.mac, '255.255.255.255', 9); toast(`WoL sent to ${h.mac}`); } catch (e) { toast(`${e}`, 3000); } } });
+  el('actPing').addEventListener('click', () => { const h = cur(); if (h) openDiagWindow(h.ip, true, (h.openPorts || []).includes(80) ? '80' : ''); });
+
+  // Events tab
+  el('evSearchInput').addEventListener('input', renderEvents);
+  el('evTypeFilter').addEventListener('change', renderEvents);
+  el('evUnreadOnly')?.addEventListener('change', renderEvents);
+  el('eventsTableBody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-ev-toggle]');
+    if (!btn) return;
+    toggleEventRead(Number(btn.dataset.evToggle));
+  });
+  el('eventsTableBody')?.addEventListener('dblclick', (e) => {
+    const tr = e.target.closest('tr[data-ev-id]');
+    if (!tr || e.target.closest('button[data-ev-toggle]')) return;
+    toggleEventRead(Number(tr.dataset.evId));
+  });
+  el('evAckBtn').addEventListener('click', async () => {
+    await getApp()?.AcknowledgeEvents();
+    await refreshEvents();
+    toast('All events marked read');
+  });
+  el('evClearBtn').addEventListener('click', async () => { await getApp()?.ClearEvents(); await refreshEvents(); toast('Events cleared'); });
+  el('evExportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportEventsCSV(); if (p) toast(`Saved: ${p}`); } catch (e) { toast(`${e}`, 3000); } });
+  el('evExportJsonBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportEventsJSON(); if (p) toast(`Saved: ${p}`); } catch (e) { toast(`${e}`, 3000); } });
+
+  // Export & menus
+  el('exportBtn').addEventListener('click', (e) => { e.stopPropagation(); el('exportDropdown').classList.toggle('hidden'); });
+  el('typePicker')?.addEventListener('click', (e) => e.stopPropagation());
+  el('colorPicker')?.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', () => {
+    el('exportDropdown').classList.add('hidden');
+    el('topoExportDropdown')?.classList.add('hidden');
+    el('ctxMenu').classList.add('hidden');
+    el('subnetsPanel')?.classList.add('hidden');
+    el('colorPicker').classList.add('hidden');
+    el('typePicker').classList.add('hidden');
+    el('filtersPanel').classList.add('hidden');
+    el('columnsPanel')?.classList.add('hidden');
+    closeHelpPopover();
+  });
+  el('exportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportCSV(); if (p) toast(`Saved CSV: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
+  el('exportJsonBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportJSON(); if (p) toast(`Saved JSON: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
+
+  el('ctxMenu').querySelectorAll('[data-ctx]').forEach((btn) => btn.addEventListener('click', async () => {
+    const h = state.ctxIP ? state.hosts.get(state.ctxIP) : null;
+    if (!h) return;
+    switch (btn.dataset.ctx) {
+      case 'web': getApp()?.OpenURL(webUrlForHost(h)); break;
+      case 'rdp': getApp()?.OpenRDP(h.ip); break;
+      case 'smb': getApp()?.OpenSMB(h.ip); break;
+      case 'ssh': getApp()?.OpenSSH(h.ip); break;
+      case 'wol': if (h.mac) { await getApp()?.WakeOnLAN(h.mac, '255.255.255.255', 9); toast(`WoL sent to ${h.mac}`); } break;
+      case 'refresh-host': await refreshSingleHost(h.ip); break;
+      case 'diag': openDiagWindow(h.ip, true, (h.openPorts || []).includes(80) ? '80' : ''); break;
+      case 'conflict': runConflictCheck(h.ip); break;
+      case 'snmp': switchTab('tools'); await runSNMPQuery(h.ip); break;
+      case 'set-type': openTypePicker(h.ip, null); break;
+      case 'edit-notes': openHostNoteModal(h.ip); break;
+      case 'details': await setInspectorEnabled(true, true); break;
+      case 'toggle-mute': await toggleMuteHostActions(h.ip); break;
+      case 'host-rule': openHostRuleModal(h.ip); break;
+      case 'toggle-park':
+        if (h.parked) {
+          await getApp()?.SetHostParked(h.mac || '', h.ip, false, '', false);
+          toast(`${h.ip} restored from TEMP`, 2200);
+        } else {
+          openParkModal(h.ip);
+        }
+        break;
+      case 'toggle-shared-ip':
+        await getApp()?.SetIPShared(h.ip, !h.sharedIp, '');
+        toast(!h.sharedIp ? `${h.ip} marked as Shared / Test IP (MAC swap alerts silenced)` : `${h.ip} unmarked as Shared / Test IP`, 2600);
+        break;
+      case 'copy-ip': copyText(h.ip, 'IP copied'); break;
+      case 'copy-mac': h.mac && copyText(h.mac, 'MAC copied'); break;
+      case 'copy-json': copyText(JSON.stringify(h, null, 2), 'JSON copied'); break;
+    }
+  }));
+
   // Clickable empty-state action advice links (Scan, Watch, Scan Wi-Fi, Monitor, Diag, Tools)
   document.addEventListener('click', (e) => {
     const link = e.target.closest('[data-ui-action]');
@@ -3576,6 +3822,26 @@ async function runConflictCheck(targetIP) {
   el('nmCancelBtn')?.addEventListener('click', closeHostNoteModal);
   el('nmSaveBtn')?.addEventListener('click', saveHostNoteModal);
   el('nmRuleBtn')?.addEventListener('click', () => { const ip = noteModalIP; closeHostNoteModal(); if (ip) openHostRuleModal(ip); });
+
+  // TEMP (Parked) device controls
+  el('showParkedBtn')?.addEventListener('click', async () => {
+    const mc = state.settings.monitor || (state.settings.monitor = {});
+    mc.showParkedRows = !mc.showParkedRows;
+    if (el('monShowParked')) el('monShowParked').checked = !!mc.showParkedRows;
+    renderTable();
+    try { await getApp()?.SaveSettings(state.settings); } catch {}
+  });
+  el('parkCloseBtn')?.addEventListener('click', closeParkModal);
+  el('parkCancelBtn')?.addEventListener('click', closeParkModal);
+  el('parkSaveBtn')?.addEventListener('click', async () => {
+    if (!parkModalTarget) return;
+    const t = parkModalTarget;
+    const note = el('parkNoteInput').value.trim();
+    const notify = !!el('parkNotifyChk').checked;
+    closeParkModal();
+    await getApp()?.SetHostParked(t.mac || '', t.ip, true, note, notify);
+    toast(`${t.ip} marked TEMP (hidden by default)${notify ? ' — will notify when back' : ''}`, 3000);
+  });
 
   // Column chooser & reorder controls
   el('columnsBtn')?.addEventListener('click', (e) => { e.stopPropagation(); openColumnsPanel(el('columnsBtn')); });
@@ -3784,7 +4050,41 @@ async function runConflictCheck(targetIP) {
       el('mCurrent').textContent = p.currentIp || '—'; el('scanTrackFill').style.width = `${p.percent || 0}%`;
       setStatus(`${p.phase} — ${p.scanned}/${p.total} (${p.percent}%) · Alive: ${p.found}`, 'busy', p.percent || 0);
     });
-    rt.EventsOn('scan:host', (h) => { state.hosts.set(h.ip, h); scheduleRender(); });
+    rt.EventsOn('scan:host', (h) => {
+      if (!h?.ip) return;
+      const prev = state.hosts.get(h.ip);
+      if (prev) {
+        // Merge live discovery updates while preserving user annotations, monitor state & reliability during the sweep.
+        state.hosts.set(h.ip, {
+          ...prev,
+          ...h,
+          alias: h.alias || prev.alias,
+          notes: h.notes || prev.notes,
+          group: h.group || prev.group,
+          color: h.color || prev.color,
+          typeOverride: h.typeOverride || prev.typeOverride,
+          observedName: h.observedName || prev.observedName,
+          uplinkParent: h.uplinkParent || prev.uplinkParent,
+          uplinkPort: h.uplinkPort || prev.uplinkPort,
+          parked: h.parked ?? prev.parked,
+          parkedNote: h.parkedNote || prev.parkedNote,
+          notifyOnReturn: h.notifyOnReturn ?? prev.notifyOnReturn,
+          sharedIp: h.sharedIp ?? prev.sharedIp,
+          ipHistoryCount: h.ipHistoryCount || prev.ipHistoryCount,
+          monitorState: h.monitorState || prev.monitorState,
+          watchSeen: h.watchSeen || prev.watchSeen,
+          watchTotal: h.watchTotal || prev.watchTotal,
+          reliabilityPct: h.reliabilityPct || prev.reliabilityPct,
+          reliabilityLabel: h.reliabilityLabel || prev.reliabilityLabel,
+          lastChange: h.lastChange || prev.lastChange,
+          hostname: h.hostname || prev.hostname,
+          vendor: (h.vendor && h.vendor !== 'Unknown') ? h.vendor : (prev.vendor || h.vendor)
+        });
+      } else {
+        state.hosts.set(h.ip, h);
+      }
+      scheduleRender();
+    });
     rt.EventsOn('snmp:updated', (info) => {
       if (!info?.ip) return;
       state.snmpCache.set(info.ip, info);
@@ -3798,14 +4098,28 @@ async function runConflictCheck(targetIP) {
       if (el('view-topology')?.classList.contains('active')) refreshTopology(false);
     });
     rt.EventsOn('scan:done', (summary) => {
+      if (summary?.cancelled) {
+        stopBanner(`Scan cancelled — previous host states preserved`, 'idle');
+        return;
+      }
       state.lastSummary = summary; state.hosts.clear();
       state.reportSource = 'live';
       state.reportAt = parseSummaryTimestamp(summary) || Date.now();
       for (const h of summary.hosts || []) state.hosts.set(h.ip, h);
-      stopBanner(summary.cancelled ? `Cancelled — ${summary.foundHosts} host(s)` : `Done (${summary.profile}) — ${summary.foundHosts} host(s) in ${(summary.durationMs / 1000).toFixed(2)}s`, summary.cancelled ? 'idle' : 'ok');
+      stopBanner(`Done (${summary.profile}) — ${summary.foundHosts} host(s) in ${(summary.durationMs / 1000).toFixed(2)}s`, 'ok');
       renderTable(); renderInspector(); applyReportModeUI();
       if (el('tabTopoCount')) el('tabTopoCount').textContent = String(state.hosts.size);
       if (el('view-topology')?.classList.contains('active')) refreshTopology(false);
+    });
+    rt.EventsOn('scan:cancelled', () => {
+      // Restore previously completed host list if preliminary streaming occurred before baseline.
+      if (state.lastSummary?.hosts?.length) {
+        state.hosts.clear();
+        for (const h of state.lastSummary.hosts) state.hosts.set(h.ip, h);
+        renderTable(); renderInspector();
+      }
+      stopBanner('Scan stopped — previous host states preserved', 'idle');
+      toast('Scan stopped — no false MISS/OFFLINE marks added', 3000);
     });
     rt.EventsOn('monitor:status', renderMonitorBar);
     rt.EventsOn('action:log', () => {

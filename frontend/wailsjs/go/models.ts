@@ -423,6 +423,10 @@ export namespace models {
 	    emitDupMac: boolean;
 	    notifySound: boolean;
 	    keepOfflineRows: boolean;
+	    showParkedRows?: boolean;
+	    notifyParkedReturn?: boolean;
+	    trackIpHistory?: boolean;
+	    ipHistoryMax?: number;
 	    minReliableRuns: number;
 	    actions: ActionConfig;
 	
@@ -441,6 +445,10 @@ export namespace models {
 	        this.emitDupMac = source["emitDupMac"];
 	        this.notifySound = source["notifySound"];
 	        this.keepOfflineRows = source["keepOfflineRows"];
+	        this.showParkedRows = source["showParkedRows"];
+	        this.notifyParkedReturn = source["notifyParkedReturn"];
+	        this.trackIpHistory = source["trackIpHistory"];
+	        this.ipHistoryMax = source["ipHistoryMax"];
 	        this.minReliableRuns = source["minReliableRuns"];
 	        this.actions = this.convertValues(source["actions"], ActionConfig);
 	    }
@@ -493,6 +501,7 @@ export namespace models {
 	    persistAnnotations: boolean;
 	    persistOptions: boolean;
 	    groupByColor: boolean;
+	    groupBySubnet?: boolean;
 	    lastTargets: string;
 	    lastExclude: string;
 	    ouiUpdatedAt: string;
@@ -505,6 +514,7 @@ export namespace models {
 	    columnOrder?: string[];
 	    hiddenColumns?: string[];
 	    hiddenCtxItems?: string[];
+	    inspectorDisabled?: boolean;
 	    lastAdapterId?: string;
 	    adapterTargets?: Record<string, string>;
 	    mainWindow?: WindowBounds;
@@ -526,6 +536,7 @@ export namespace models {
 	        this.persistAnnotations = source["persistAnnotations"];
 	        this.persistOptions = source["persistOptions"];
 	        this.groupByColor = source["groupByColor"];
+	        this.groupBySubnet = source["groupBySubnet"];
 	        this.lastTargets = source["lastTargets"];
 	        this.lastExclude = source["lastExclude"];
 	        this.ouiUpdatedAt = source["ouiUpdatedAt"];
@@ -538,6 +549,7 @@ export namespace models {
 	        this.columnOrder = source["columnOrder"];
 	        this.hiddenColumns = source["hiddenColumns"];
 	        this.hiddenCtxItems = source["hiddenCtxItems"];
+	        this.inspectorDisabled = source["inspectorDisabled"];
 	        this.lastAdapterId = source["lastAdapterId"];
 	        this.adapterTargets = source["adapterTargets"];
 	        this.mainWindow = this.convertValues(source["mainWindow"], WindowBounds);
@@ -649,6 +661,7 @@ export namespace models {
 	}
 	export class Host {
 	    ip: string;
+	    subnet?: string;
 	    mac: string;
 	    hostname: string;
 	    netbiosName?: string;
@@ -701,6 +714,11 @@ export namespace models {
 	    nameSource?: string;
 	    uplinkParent?: string;
 	    uplinkPort?: string;
+	    parked?: boolean;
+	    parkedNote?: string;
+	    notifyOnReturn?: boolean;
+	    sharedIp?: boolean;
+	    ipHistoryCount?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Host(source);
@@ -709,6 +727,7 @@ export namespace models {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ip = source["ip"];
+	        this.subnet = source["subnet"];
 	        this.mac = source["mac"];
 	        this.hostname = source["hostname"];
 	        this.netbiosName = source["netbiosName"];
@@ -759,6 +778,11 @@ export namespace models {
 	        this.nameSource = source["nameSource"];
 	        this.uplinkParent = source["uplinkParent"];
 	        this.uplinkPort = source["uplinkPort"];
+	        this.parked = source["parked"];
+	        this.parkedNote = source["parkedNote"];
+	        this.notifyOnReturn = source["notifyOnReturn"];
+	        this.sharedIp = source["sharedIp"];
+	        this.ipHistoryCount = source["ipHistoryCount"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -790,6 +814,11 @@ export namespace models {
 	    observedName?: string;
 	    uplinkParent?: string;
 	    uplinkPort?: string;
+	    parked?: boolean;
+	    // Go type: time
+	    parkedAt?: any;
+	    parkedNote?: string;
+	    notifyOnReturn?: boolean;
 	    // Go type: time
 	    updatedAt: any;
 	
@@ -808,7 +837,89 @@ export namespace models {
 	        this.observedName = source["observedName"];
 	        this.uplinkParent = source["uplinkParent"];
 	        this.uplinkPort = source["uplinkPort"];
+	        this.parked = source["parked"];
+	        this.parkedAt = this.convertValues(source["parkedAt"], null);
+	        this.parkedNote = source["parkedNote"];
+	        this.notifyOnReturn = source["notifyOnReturn"];
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class IPDeviceEntry {
+	    mac: string;
+	    vendor?: string;
+	    name?: string;
+	    // Go type: time
+	    firstSeen: any;
+	    // Go type: time
+	    lastSeen: any;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new IPDeviceEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mac = source["mac"];
+	        this.vendor = source["vendor"];
+	        this.name = source["name"];
+	        this.firstSeen = this.convertValues(source["firstSeen"], null);
+	        this.lastSeen = this.convertValues(source["lastSeen"], null);
+	        this.count = source["count"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class IPRecord {
+	    ip: string;
+	    shared?: boolean;
+	    label?: string;
+	    history?: IPDeviceEntry[];
+	
+	    static createFrom(source: any = {}) {
+	        return new IPRecord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ip = source["ip"];
+	        this.shared = source["shared"];
+	        this.label = source["label"];
+	        this.history = this.convertValues(source["history"], IPDeviceEntry);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -842,6 +953,7 @@ export namespace models {
 	    newCount: number;
 	    missingCount: number;
 	    offlineCount: number;
+	    parkedCount?: number;
 	    changedCount: number;
 	    unreadEvents: number;
 	    // Go type: time
@@ -865,6 +977,7 @@ export namespace models {
 	        this.newCount = source["newCount"];
 	        this.missingCount = source["missingCount"];
 	        this.offlineCount = source["offlineCount"];
+	        this.parkedCount = source["parkedCount"];
 	        this.changedCount = source["changedCount"];
 	        this.unreadEvents = source["unreadEvents"];
 	        this.lastCycleAt = this.convertValues(source["lastCycleAt"], null);
@@ -1369,6 +1482,7 @@ export namespace topology {
 	export class Node {
 	    id: string;
 	    ip?: string;
+	    subnet?: string;
 	    mac?: string;
 	    label: string;
 	    hostname?: string;
@@ -1398,6 +1512,7 @@ export namespace topology {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.ip = source["ip"];
+	        this.subnet = source["subnet"];
 	        this.mac = source["mac"];
 	        this.label = source["label"];
 	        this.hostname = source["hostname"];
@@ -1423,6 +1538,7 @@ export namespace topology {
 	export class Graph {
 	    label?: string;
 	    cidr?: string;
+	    subnets?: string[];
 	    gatewayIp?: string;
 	    totalHosts: number;
 	    onlineHosts: number;
@@ -1442,6 +1558,7 @@ export namespace topology {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.label = source["label"];
 	        this.cidr = source["cidr"];
+	        this.subnets = source["subnets"];
 	        this.gatewayIp = source["gatewayIp"];
 	        this.totalHosts = source["totalHosts"];
 	        this.onlineHosts = source["onlineHosts"];
