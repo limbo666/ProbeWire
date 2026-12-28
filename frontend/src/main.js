@@ -462,8 +462,8 @@ async function handleSwitchProfile(id) {
     await app.SwitchProfile(id);
     await loadProfilesAndSession();
     if (!el('targetsInput').value.trim()) {
-      const a = state.adapters.find((x) => x.name === el('adapterSelect').value);
-      if (a) { el('targetsInput').value = a.cidr; el('optTargets').value = a.cidr; }
+      const a = activeAdapterObj();
+      if (a) applySelectedAdapterTargets(a, true);
     }
     toast(`Switched to profile: ${activeProfileObj().name}`);
   } catch (e) { toast(`Switch failed: ${e}`, 3500); }
@@ -585,31 +585,144 @@ async function init() {
   }
 }
 
+function adapterKey(a) {
+  return a ? (a.id || `${a.name}|${a.ip}`) : '';
+}
+
+function activeAdapterObj() {
+  const val = el('adapterSelect')?.value || '';
+  return state.adapters.find((x) => adapterKey(x) === val)
+    || state.adapters.find((x) => x.name === val)
+    || null;
+}
+
+function formatAdapterOptionLabel(a) {
+  const tag = a.isWireless ? 'Wi-Fi' : a.type === 'ethernet' ? 'LAN' : a.type.toUpperCase();
+  const netLabel = a.cidr || a.ip;
+  const gwPart = a.gateway ? ` · GW ${a.gateway}` : '';
+  return `[${tag}] ${a.name} — ${a.ip} (${netLabel}${gwPart})`;
+}
+
+function updateSubnetsBtnBadge(a) {
+  const btn = el('adapterSubnetsBtn');
+  if (!btn) return;
+  if (!a) { btn.textContent = 'Subnets'; btn.classList.remove('has-multi'); return; }
+  const count = a.siblingCount || 1;
+  btn.textContent = count > 1 ? `Subnets (${count})` : 'Subnets';
+  btn.classList.toggle('has-multi', count > 1);
+  const rangeTxt = a.firstIp && a.lastIp ? `${a.firstIp} – ${a.lastIp} (${a.hostCount} hosts)` : a.cidr;
+  btn.title = `${a.cidr} · ${rangeTxt}${a.gateway ? ` · GW ${a.gateway}` : ''} — click to include extra ranges`;
+}
+
+function applySelectedAdapterTargets(a, preferSaved = true) {
+  if (!a) return;
+  const key = adapterKey(a);
+  const savedTargets = preferSaved ? (state.settings?.adapterTargets?.[key] || '') : '';
+  const targets = savedTargets || a.cidr;
+  el('targetsInput').value = targets;
+  el('optTargets').value = targets;
+  el('newProfTargets').value = targets;
+  el('toolSubnetCidr').value = a.cidr;
+  if (a.gateway) el('toolPingIP').value = a.gateway;
+  updateSubnetsBtnBadge(a);
+}
+
+async function persistAdapterChoice(a, targets) {
+  if (!a) return;
+  const key = adapterKey(a);
+  const t = (targets ?? el('targetsInput')?.value ?? a.cidr).trim() || a.cidr;
+  if (!state.settings.adapterTargets) state.settings.adapterTargets = {};
+  state.settings.lastAdapterId = key;
+  state.settings.adapterTargets[key] = t;
+  try {
+    await getApp()?.RememberAdapterSelection?.(key, t);
+  } catch {}
+}
+
+async function handleAdapterSelectionChange() {
+  const a = activeAdapterObj();
+  if (!a) return;
+  applySelectedAdapterTargets(a, true);
+  await persistAdapterChoice(a, el('targetsInput').value);
+  try {
+    const det = await getApp()?.DetectCurrentFingerprint(adapterKey(a));
+    if (det) { state.activeFP = det; updateStatusFP(det); }
+  } catch {}
+  if (!el('subnetsPanel')?.classList.contains('hidden')) renderSubnetsPanel();
+}
+
+function renderSubnetsPanel() {
+  const a = activeAdapterObj();
+  const listEl = el('subnetsList');
+  const infoEl = el('subnetsActiveInfo');
+  const titleEl = el('subnetsPanelTitle');
+  const extraEl = el('subnetsExtraInput');
+  if (!a || !listEl || !infoEl) return;
+
+  titleEl.textContent = `${a.name} — Subnets`;
+  infoEl.textContent = `${a.ip} / ${a.mask}  →  ${a.cidr}\nRange: ${a.firstIp || '—'} – ${a.lastIp || '—'} (${a.hostCount} hosts)${a.gateway ? `  ·  GW: ${a.gateway}` : '  ·  No gateway in subnet'}`;
+
+  const curTokens = el('targetsInput').value.split(/[,;\n\r]+/).map((s) => s.trim()).filter(Boolean);
+  const curSet = new Set(curTokens);
+
+  const siblings = state.adapters.filter((x) => x.name === a.name);
+  const sibCIDRs = new Set(siblings.map((x) => x.cidr));
+  const extras = curTokens.filter((t) => !sibCIDRs.has(t));
+  if (extraEl && document.activeElement !== extraEl) extraEl.value = extras.join(', ');
+
+  listEl.innerHTML = siblings.map((s) => {
+    const checked = curSet.has(s.cidr) ? 'checked' : '';
+    const isSel = adapterKey(s) === adapterKey(a);
+    const rng = s.firstIp && s.lastIp ? `${s.firstIp}–${s.lastIp}` : '';
+    return `<label class="subnet-item">
+      <input type="checkbox" data-sub-cidr="${esc(s.cidr)}" ${checked} />
+      <span class="mono"><strong>${esc(s.cidr)}</strong>${isSel ? ' <span class="tag-ok" style="font-size:9px">ACTIVE</span>' : ''}</span>
+      <span class="subnet-item-meta mono">${esc(rng)} (${s.hostCount})</span>
+    </label>`;
+  }).join('');
+
+  const syncFromPanel = async () => {
+    const picked = [];
+    listEl.querySelectorAll('input[data-sub-cidr]:checked').forEach((cb) => {
+      if (!picked.includes(cb.dataset.subCidr)) picked.push(cb.dataset.subCidr);
+    });
+    const extraToks = (extraEl?.value || '').split(/[,;\n\r]+/).map((s) => s.trim()).filter(Boolean);
+    for (const et of extraToks) {
+      if (!picked.includes(et)) picked.push(et);
+    }
+    const spec = picked.length ? picked.join(', ') : a.cidr;
+    el('targetsInput').value = spec;
+    el('optTargets').value = spec;
+    el('newProfTargets').value = spec;
+    await persistAdapterChoice(a, spec);
+  };
+
+  listEl.querySelectorAll('input[data-sub-cidr]').forEach((cb) => cb.addEventListener('change', syncFromPanel));
+}
+
 async function loadAdapters() {
   const app = getApp();
   if (!app) return;
+  const prevKey = el('adapterSelect')?.value || '';
   state.adapters = (await app.ListAdapters()) || [];
   const sel = el('adapterSelect');
   sel.innerHTML = '';
-  if (!state.adapters.length) { sel.innerHTML = '<option value="">No active adapters</option>'; return; }
+  if (!state.adapters.length) { sel.innerHTML = '<option value="">No active adapters</option>'; updateSubnetsBtnBadge(null); return; }
   for (const a of state.adapters) {
     const opt = document.createElement('option');
-    opt.value = a.name;
-    const tag = a.isWireless ? 'Wi-Fi' : a.type === 'ethernet' ? 'LAN' : a.type.toUpperCase();
-    opt.textContent = `[${tag}] ${a.name} (${a.ip})`;
+    opt.value = adapterKey(a);
+    opt.textContent = formatAdapterOptionLabel(a);
+    opt.title = `${a.name} — ${a.ip} / ${a.mask} (${a.firstIp || ''}–${a.lastIp || ''}, ${a.hostCount} hosts)${a.gateway ? `, GW ${a.gateway}` : ''}`;
     sel.appendChild(opt);
   }
-  const pref = state.adapters.find((a) => a.type === 'ethernet' && a.gateway)
+  const savedKey = state.settings?.lastAdapterId || '';
+  const pref = state.adapters.find((a) => adapterKey(a) === prevKey)
+    || state.adapters.find((a) => adapterKey(a) === savedKey)
+    || state.adapters.find((a) => a.type === 'ethernet' && a.gateway)
     || state.adapters.find((a) => a.isWireless && a.gateway)
     || state.adapters[0];
-  sel.value = pref.name;
-  if (!el('targetsInput').value.trim()) {
-    el('targetsInput').value = pref.cidr;
-    el('optTargets').value = pref.cidr;
-  }
-  el('newProfTargets').value = el('targetsInput').value || pref.cidr;
-  el('toolSubnetCidr').value = pref.cidr;
-  if (pref.gateway) el('toolPingIP').value = pref.gateway;
+  sel.value = adapterKey(pref);
+  applySelectedAdapterTargets(pref, true);
 }
 
 async function applyProfile(profile) {
@@ -2053,7 +2166,7 @@ function openDiagWindow(targetIP = '', autoStart = false, tcpPort = '') {
   if (targetIP) el('diagTarget').value = targetIP;
   if (tcpPort !== '') el('diagPort').value = tcpPort;
   if (!el('diagTarget').value.trim()) {
-    const a = state.adapters.find((x) => x.name === el('adapterSelect').value);
+    const a = activeAdapterObj();
     if (a?.gateway) el('diagTarget').value = a.gateway;
   }
   el('diagTarget').focus();
@@ -2524,6 +2637,7 @@ function bindEvents() {
       el('typePicker').classList.add('hidden');
       el('filtersPanel').classList.add('hidden');
       el('ctxMenu').classList.add('hidden');
+    el('subnetsPanel')?.classList.add('hidden');
       closeHelpPopover();
       closeHostNoteModal();
       closeHostRuleModal();
@@ -2533,12 +2647,68 @@ function bindEvents() {
   });
 
   el('netProfileSelect').addEventListener('change', () => handleSwitchProfile(el('netProfileSelect').value));
-  el('adapterSelect').addEventListener('change', () => {
-    const a = state.adapters.find((x) => x.name === el('adapterSelect').value);
-    if (a) { el('targetsInput').value = a.cidr; el('optTargets').value = a.cidr; }
+  el('adapterSelect').addEventListener('change', handleAdapterSelectionChange);
+  el('adapterSubnetsBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const panel = el('subnetsPanel');
+    if (!panel) return;
+    if (!panel.classList.contains('hidden')) { panel.classList.add('hidden'); return; }
+    renderSubnetsPanel();
+    const r = e.currentTarget.getBoundingClientRect();
+    panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 380))}px`;
+    panel.style.top = `${r.bottom + 4}px`;
+    panel.classList.remove('hidden');
   });
-  el('targetsInput').addEventListener('input', () => { el('optTargets').value = el('targetsInput').value; });
-  el('optTargets').addEventListener('input', () => { el('targetsInput').value = el('optTargets').value; });
+  el('subnetsPanel')?.addEventListener('click', (e) => e.stopPropagation());
+  el('subnetsCloseBtn')?.addEventListener('click', () => el('subnetsPanel')?.classList.add('hidden'));
+  el('subnetsAllBtn')?.addEventListener('click', async () => {
+    const a = activeAdapterObj();
+    if (!a) return;
+    const all = a.allSubnets || a.cidr;
+    el('targetsInput').value = all;
+    el('optTargets').value = all;
+    el('newProfTargets').value = all;
+    await persistAdapterChoice(a, all);
+    renderSubnetsPanel();
+    toast(`Selected all subnets on ${a.name}: ${all}`, 2500);
+  });
+  el('subnetsResetBtn')?.addEventListener('click', async () => {
+    const a = activeAdapterObj();
+    if (!a) return;
+    el('targetsInput').value = a.cidr;
+    el('optTargets').value = a.cidr;
+    el('newProfTargets').value = a.cidr;
+    if (el('subnetsExtraInput')) el('subnetsExtraInput').value = '';
+    await persistAdapterChoice(a, a.cidr);
+    renderSubnetsPanel();
+  });
+  el('subnetsExtraInput')?.addEventListener('input', async () => {
+    const a = activeAdapterObj();
+    if (!a) return;
+    const picked = [];
+    el('subnetsList')?.querySelectorAll('input[data-sub-cidr]:checked').forEach((cb) => {
+      if (!picked.includes(cb.dataset.subCidr)) picked.push(cb.dataset.subCidr);
+    });
+    const extraToks = el('subnetsExtraInput').value.split(/[,;\n\r]+/).map((s) => s.trim()).filter(Boolean);
+    for (const et of extraToks) {
+      if (!picked.includes(et)) picked.push(et);
+    }
+    const spec = picked.length ? picked.join(', ') : a.cidr;
+    el('targetsInput').value = spec;
+    el('optTargets').value = spec;
+    el('newProfTargets').value = spec;
+    await persistAdapterChoice(a, spec);
+  });
+  el('targetsInput').addEventListener('input', () => {
+    el('optTargets').value = el('targetsInput').value;
+    const a = activeAdapterObj();
+    if (a) persistAdapterChoice(a, el('targetsInput').value);
+  });
+  el('optTargets').addEventListener('input', () => {
+    el('targetsInput').value = el('optTargets').value;
+    const a = activeAdapterObj();
+    if (a) persistAdapterChoice(a, el('optTargets').value);
+  });
   el('watchIntervalSelect').addEventListener('change', () => { el('monIntervalInput').value = el('watchIntervalSelect').value; });
 
   el('refreshAdaptersBtn').addEventListener('click', loadAdapters);
@@ -2764,6 +2934,7 @@ function bindEvents() {
     el('exportDropdown').classList.add('hidden');
     el('topoExportDropdown')?.classList.add('hidden');
     el('ctxMenu').classList.add('hidden');
+    el('subnetsPanel')?.classList.add('hidden');
     el('colorPicker').classList.add('hidden');
     el('typePicker').classList.add('hidden');
     el('filtersPanel').classList.add('hidden');
@@ -3443,7 +3614,7 @@ async function runConflictCheck(targetIP) {
     }
   });
   el('toolConflictGwBtn')?.addEventListener('click', () => {
-    const a = state.adapters.find((x) => x.name === el('adapterSelect').value);
+    const a = activeAdapterObj();
     const url = el('toolConflictGwBtn').dataset.gw || (a?.gateway ? `http://${a.gateway}` : '');
     if (url) getApp()?.OpenURL(url);
     else toast('No gateway IP detected for active adapter', 2500);

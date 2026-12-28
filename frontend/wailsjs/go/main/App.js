@@ -242,6 +242,10 @@ export function RefreshHost(arg1) {
   return window['go']['main']['App']['RefreshHost'](arg1);
 }
 
+export function RememberAdapterSelection(arg1, arg2) {
+  return window['go']['main']['App']['RememberAdapterSelection'](arg1, arg2);
+}
+
 export function RenameFingerprint(arg1, arg2, arg3) {
   return window['go']['main']['App']['RenameFingerprint'](arg1, arg2, arg3);
 }

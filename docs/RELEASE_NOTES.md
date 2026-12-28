@@ -1,24 +1,25 @@
-# ProbeWire v1.0.0 — Portable Windows Release
+# ProbeWire v1.0.1 — Adaptive Multi-IP & Supernet Release
 
-Extract `probewire-v1.0.0-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required. Keeping both executables in the same folder lets them share portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
+Extract `probewire-v1.0.1-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required. Keeping both executables in the same folder lets them share portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
 
 ---
 
-## Highlights in v1.0.0
+## What's New in v1.0.1
 
-- **Universal Read-Only SNMP v1/v2c Inventory** *(clean "show only if applicable" UI)*:
-  - Pure-Go, zero-dependency client for managed switches, business routers, network printers, NAS, and UPS units (`sysName`, `sysDescr`, `sysUpTime`, `sysLocation`, `sysContact`, Printer-MIB **Page Count**, and **`ifTable` interfaces**).
-  - Zero clutter on home networks: the Inspector **`SNMP`** tab stays hidden unless a device responds, and the right-click **`Query SNMP Info…`** item only shows for infra/printer/NAS/server devices (toggleable in Options).
-  - On-demand **`Tools → SNMP Query`** panel + CLI `probewire-cli snmp <IP> [--community public] [--interfaces] [--format table|json]`.
-- **Interactive Network Topology View** (`v0.9.0`–`v0.9.1`):
-  - Pure-SVG logical hierarchy (**WAN → Gateway → Infra → Servers & NAS → Endpoints & IoT**) with pan, zoom, **Fit**, color modes, search highlight, detail drawer, responsive `Refreshing…` feedback, and **SVG / DOT / JSON** export (plus CLI `topology`).
-- **Zero-Driver Device Name Discovery Pack** (`v0.9.1`):
-  - Direct **Gateway DNS `PTR`** fallback (`gw-dns`), expanded **mDNS** (Apple/Android/TV/HomeKit/MQTT/NUT/UPS), **WS-Discovery** (`ONVIF`), **LLMNR** fallback, and **Sticky Observed-Name Memory** so sleeping phones stay labeled.
-- **Customizable Right-Click Menu & On-Demand Host Testing**:
-  - Pick which right-click items appear in **Options… → General** (**Show All** / **Minimal Preset**, auto-collapsing dividers).
-  - Right-click → **`Refresh Host Status Now`**, plus live Monitor row updates during **`Diag`** and **`Check IP Conflict`**.
-- **Core Platform Highlights:**
-  - Zero-driver LAN scan (ICMP + `SendARP` + 59k IEEE OUI DB), Watch Mode + Events (with **unread dot/stripe/filter**), **Background Guard**, **Automated Event Actions** (Corner Popups, Sound, Webhooks, Scripts, Ignore & Per-Host Rules), **Native Windows System Tray**, **WLAN Analyzer (`wlanapi.dll`)**, **Snapshot Diff Compare**, **Single-Instance Lock**, **Saved Snapshot Banner & Report Age**, **Selectable/Reorderable Columns**, and **Multi-Monitor Window Memory**.
+- **Fixed Multi-IP Adapter Selection (`Name|IP` keys)**:
+  - Each IPv4 address on a multi-IP adapter now has its own unique selector entry showing exact IP, CIDR, and subnet-matched gateway (e.g. `[LAN] Ethernet — 192.168.0.1 (192.168.0.0/23 · GW 192.168.1.1)`).
+  - Picking another IP on the same adapter now properly switches **`Targets`** and re-detects the **Network Fingerprint** instead of staying stuck on the first IP.
+- **Accurate Supernet & Gateway Calculation (`internal/netinfo`)**:
+  - Correctly calculates CIDR, first/last usable IPv4 range, and host count for supernets & custom masks (e.g., `192.168.0.1` / `255.255.254.0` → **`192.168.0.0/23`**, range `192.168.0.1–192.168.1.254`, `510` hosts).
+  - Sorts Windows default gateways per interface by lowest route metric and attaches only the gateway belonging to each IP's exact subnet.
+- **Per-IP Target Memory & `Subnets` Popover**:
+  - Automatically remembers your last selected adapter/IP (`LastAdapterID`) and per-IP target list (`AdapterTargets`) across refreshes and restarts.
+  - New **`Subnets`** button beside **`Targets`** shows the active IP's mask, CIDR, usable range, host count, and gateway; lets you check/uncheck sibling IPs on the same adapter, add extra CIDRs/ranges, click **`All on Adapter`**, or reset to **`Selected Only`**.
+- **Backend & CLI Sync**:
+  - `pickAdapter()` and `netfp.Detect()` honor `Name|IP` (and `RenewDHCP` strips `|IP` cleanly before invoking `ipconfig /renew`).
+  - `probewire-cli.exe adapters` now displays `ID`, `TYPE`, `IP`, `MASK`, `CIDR`, `RANGE`, `GATEWAY`, and `HOSTS`.
+
+*Includes everything from **v1.0.0**: **Universal Read-Only SNMP v1/v2c**, **Interactive Network Topology View**, **Zero-Driver Device Name Discovery Pack**, **Customizable Right-Click Menu**, **On-Demand Single-Host Refresh**, **Single-Instance Lock**, **Saved Snapshot Mode & Report Age**, **Unread Event Indicators**, **WLAN Analyzer**, **Background Guard**, **Event Actions**, and **Native System Tray**.*
 
 ---
 
@@ -26,6 +27,7 @@ Extract `probewire-v1.0.0-windows-amd64.zip` to any folder and run **`probewire.
 
 - **Verify archive checksum (PowerShell):**
   ```powershell
-  Get-FileHash .\probewire-v1.0.0-windows-amd64.zip -Algorithm SHA256
+  Get-FileHash .\probewire-v1.0.1-windows-amd64.zip -Algorithm SHA256
   ```
 - **Windows SmartScreen notice:** ProbeWire binaries are currently unsigned open-source builds; click **More info → Run anyway** on first launch, or build directly from source using `.\scripts\build-release.ps1`.
+- **Full Guide:** see `docs/USER_GUIDE.md` inside the ZIP or in the repository.

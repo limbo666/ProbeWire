@@ -756,12 +756,55 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// pickAdapter selects the explicit adapter, matches by CIDR subnet, or prefers a real
-// physical interface with a default gateway (Ethernet before Wi-Fi, skipping virtual NICs).
-func pickAdapter(adapters []models.AdapterInfo, name, cidr string) *models.AdapterInfo {
+// pickAdapter selects the explicit "Name|IP" entry, matches same adapter name + target CIDR,
+// falls back to plain adapter name / CIDR match, or prefers a physical NIC with a gateway.
+func pickAdapter(adapters []models.AdapterInfo, adapterRef, cidr string) *models.AdapterInfo {
 	if len(adapters) == 0 {
 		return nil
 	}
+	name, refIP := netinfo.SplitAdapterRef(adapterRef)
+
+	// 1. Exact adapter name + IP match (multi-IP safe).
+	if name != "" && refIP != "" {
+		for i := range adapters {
+			if strings.EqualFold(adapters[i].Name, name) && adapters[i].IP == refIP {
+				return &adapters[i]
+			}
+		}
+	}
+
+	// Parse first CIDR/IP target token so plain adapter names still pick the right sibling IP.
+	var targetNet *net.IPNet
+	var targetIP net.IP
+	if cidr != "" {
+		firstTok := strings.TrimSpace(strings.Split(cidr, ",")[0])
+		if _, n, err := net.ParseCIDR(firstTok); err == nil {
+			targetNet = n
+		} else if p := net.ParseIP(firstTok).To4(); p != nil {
+			targetIP = p
+		}
+	}
+
+	// 2. Same adapter name whose subnet contains the target CIDR or IP.
+	if name != "" && (targetNet != nil || targetIP != nil) {
+		for i := range adapters {
+			if !strings.EqualFold(adapters[i].Name, name) {
+				continue
+			}
+			_, adNet, err := net.ParseCIDR(adapters[i].CIDR)
+			if err != nil {
+				continue
+			}
+			if targetNet != nil && adNet.Contains(targetNet.IP) {
+				return &adapters[i]
+			}
+			if targetIP != nil && adNet.Contains(targetIP) {
+				return &adapters[i]
+			}
+		}
+	}
+
+	// 3. Plain adapter name match.
 	if name != "" {
 		for i := range adapters {
 			if strings.EqualFold(adapters[i].Name, name) {
@@ -769,13 +812,19 @@ func pickAdapter(adapters []models.AdapterInfo, name, cidr string) *models.Adapt
 			}
 		}
 	}
-	if cidr != "" {
-		firstTok := strings.TrimSpace(strings.Split(cidr, ",")[0])
-		if _, targetNet, err := net.ParseCIDR(firstTok); err == nil {
-			for i := range adapters {
-				if ip := net.ParseIP(adapters[i].IP); ip != nil && targetNet.Contains(ip) {
-					return &adapters[i]
-				}
+
+	// 4. Any adapter whose subnet matches the target CIDR or IP.
+	if targetNet != nil || targetIP != nil {
+		for i := range adapters {
+			_, adNet, err := net.ParseCIDR(adapters[i].CIDR)
+			if err != nil {
+				continue
+			}
+			if targetNet != nil && adNet.Contains(targetNet.IP) {
+				return &adapters[i]
+			}
+			if targetIP != nil && adNet.Contains(targetIP) {
+				return &adapters[i]
 			}
 		}
 	}

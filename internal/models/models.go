@@ -4,17 +4,23 @@ import "time"
 
 // AdapterInfo describes a local network interface usable for scanning.
 type AdapterInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Type        string `json:"type"` // wifi, ethernet, virtual, other
-	IP          string `json:"ip"`
-	Mask        string `json:"mask"`
-	CIDR        string `json:"cidr"`
-	Gateway     string `json:"gateway"`
-	MAC         string `json:"mac"`
-	IsUp        bool   `json:"isUp"`
-	IsWireless  bool   `json:"isWireless"`
-	HostCount   int    `json:"hostCount"`
+	ID           string `json:"id"` // Unique key: "Name|IP"
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Type         string `json:"type"` // wifi, ethernet, virtual, other
+	IP           string `json:"ip"`
+	Mask         string `json:"mask"`
+	CIDR         string `json:"cidr"`
+	FirstIP      string `json:"firstIp,omitempty"`
+	LastIP       string `json:"lastIp,omitempty"`
+	Gateway      string `json:"gateway"`
+	MAC          string `json:"mac"`
+	IfIndex      int    `json:"ifIndex,omitempty"`
+	SiblingCount int    `json:"siblingCount,omitempty"` // Number of IPv4 addresses on this same adapter
+	AllSubnets   string `json:"allSubnets,omitempty"`   // Comma-separated unique CIDRs on this adapter
+	IsUp         bool   `json:"isUp"`
+	IsWireless   bool   `json:"isWireless"`
+	HostCount    int    `json:"hostCount"`
 }
 
 // ServiceInfo describes an open TCP port and optional probed banner metadata.
@@ -276,7 +282,9 @@ type AppSettings struct {
 	ScanOnStartupKnownOnly bool          `json:"scanOnStartupKnownOnly"`  // Only auto-scan when matched to a saved/kept network fingerprint
 	ColumnOrder            []string      `json:"columnOrder,omitempty"`   // Custom Monitor table column order
 	HiddenColumns          []string      `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs
-	HiddenCtxItems         []string      `json:"hiddenCtxItems,omitempty"` // Hidden host right-click menu item IDs
+	HiddenCtxItems         []string          `json:"hiddenCtxItems,omitempty"` // Hidden host right-click menu item IDs
+	LastAdapterID          string            `json:"lastAdapterId,omitempty"`  // Remembered "Name|IP" selection
+	AdapterTargets         map[string]string `json:"adapterTargets,omitempty"` // Remembered target specs per "Name|IP"
 	MainWindow             *WindowBounds `json:"mainWindow,omitempty"`    // Remembered main window geometry (multi-monitor safe)
 	DiagWindow             *WindowBounds `json:"diagWindow,omitempty"`    // Remembered floating Host Diagnostic window geometry
 	Monitor                MonitorConfig `json:"monitor"`

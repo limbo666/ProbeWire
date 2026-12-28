@@ -161,17 +161,26 @@ func ComputeID(cidr, gwIP, gwMAC, ssid string) string {
 	return "fp-" + hex.EncodeToString(sum[:4])
 }
 
-// Detect inspects the active network adapter (or named adapter) and computes its fingerprint.
-func (m *Manager) Detect(adapterName string) (Detected, error) {
+// Detect inspects the active network adapter (supports "Name|IP" for multi-IP adapters) and computes its fingerprint.
+func (m *Manager) Detect(adapterRef string) (Detected, error) {
 	adapters, err := netinfo.ListAdapters()
 	if err != nil || len(adapters) == 0 {
 		return Detected{}, fmt.Errorf("no active network adapter found")
 	}
 
+	wantName, wantIP := netinfo.SplitAdapterRef(adapterRef)
 	var chosen *models.AdapterInfo
-	if adapterName != "" {
+	if wantName != "" && wantIP != "" {
 		for i := range adapters {
-			if strings.EqualFold(adapters[i].Name, adapterName) {
+			if strings.EqualFold(adapters[i].Name, wantName) && adapters[i].IP == wantIP {
+				chosen = &adapters[i]
+				break
+			}
+		}
+	}
+	if chosen == nil && wantName != "" {
+		for i := range adapters {
+			if strings.EqualFold(adapters[i].Name, wantName) {
 				chosen = &adapters[i]
 				break
 			}
@@ -220,7 +229,7 @@ func (m *Manager) Detect(adapterName string) (Detected, error) {
 		GatewayIP:  chosen.Gateway,
 		GatewayMAC: gwMAC,
 		SSID:       ssid,
-		Adapter:    chosen.Name,
+		Adapter:    chosen.ID,
 	}
 
 	m.mu.RLock()

@@ -24,6 +24,7 @@ import (
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
 	"github.com/probewire/probewire/internal/netfp"
+	"github.com/probewire/probewire/internal/netinfo"
 	"github.com/probewire/probewire/internal/snmp"
 	"github.com/probewire/probewire/internal/topology"
 	"github.com/probewire/probewire/internal/tray"
@@ -1117,7 +1118,10 @@ func (a *App) RenewDHCP(adapterName string) (string, error) {
 	defer cancel()
 	args := []string{"/renew"}
 	if strings.TrimSpace(adapterName) != "" {
-		args = append(args, strings.TrimSpace(adapterName))
+		plainName, _ := netinfo.SplitAdapterRef(adapterName)
+		if plainName != "" {
+			args = append(args, plainName)
+		}
 	}
 	cmd := executil.HideWindow(exec.CommandContext(ctx, "ipconfig", args...))
 	out, err := cmd.CombinedOutput()
@@ -1832,6 +1836,24 @@ func (a *App) QuerySNMP(ip, community string, includeInterfaces bool) (snmp.Info
 		wailsRuntime.EventsEmit(a.ctx, "snmp:updated", info)
 	}
 	return info, true, nil
+}
+
+// RememberAdapterSelection persists the active "Name|IP" adapter selection and its target spec
+// (so multi-IP adapters switch CIDRs automatically and recall extra subnets across restarts).
+func (a *App) RememberAdapterSelection(adapterID, targets string) error {
+	s := a.engine.GetSettings()
+	adapterID = strings.TrimSpace(adapterID)
+	targets = strings.TrimSpace(targets)
+	if adapterID != "" {
+		s.LastAdapterID = adapterID
+		if s.AdapterTargets == nil {
+			s.AdapterTargets = make(map[string]string)
+		}
+		if targets != "" {
+			s.AdapterTargets[adapterID] = targets
+		}
+	}
+	return a.engine.SaveSettings(s)
 }
 
 // GetCachedSNMP returns previously collected SNMP info for ip, if any.

@@ -370,14 +370,20 @@ export namespace models {
 		}
 	}
 	export class AdapterInfo {
+	    id: string;
 	    name: string;
 	    description: string;
 	    type: string;
 	    ip: string;
 	    mask: string;
 	    cidr: string;
+	    firstIp?: string;
+	    lastIp?: string;
 	    gateway: string;
 	    mac: string;
+	    ifIndex?: number;
+	    siblingCount?: number;
+	    allSubnets?: string;
 	    isUp: boolean;
 	    isWireless: boolean;
 	    hostCount: number;
@@ -388,14 +394,20 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.description = source["description"];
 	        this.type = source["type"];
 	        this.ip = source["ip"];
 	        this.mask = source["mask"];
 	        this.cidr = source["cidr"];
+	        this.firstIp = source["firstIp"];
+	        this.lastIp = source["lastIp"];
 	        this.gateway = source["gateway"];
 	        this.mac = source["mac"];
+	        this.ifIndex = source["ifIndex"];
+	        this.siblingCount = source["siblingCount"];
+	        this.allSubnets = source["allSubnets"];
 	        this.isUp = source["isUp"];
 	        this.isWireless = source["isWireless"];
 	        this.hostCount = source["hostCount"];
@@ -493,6 +505,8 @@ export namespace models {
 	    columnOrder?: string[];
 	    hiddenColumns?: string[];
 	    hiddenCtxItems?: string[];
+	    lastAdapterId?: string;
+	    adapterTargets?: Record<string, string>;
 	    mainWindow?: WindowBounds;
 	    diagWindow?: WindowBounds;
 	    monitor: MonitorConfig;
@@ -524,6 +538,8 @@ export namespace models {
 	        this.columnOrder = source["columnOrder"];
 	        this.hiddenColumns = source["hiddenColumns"];
 	        this.hiddenCtxItems = source["hiddenCtxItems"];
+	        this.lastAdapterId = source["lastAdapterId"];
+	        this.adapterTargets = source["adapterTargets"];
 	        this.mainWindow = this.convertValues(source["mainWindow"], WindowBounds);
 	        this.diagWindow = this.convertValues(source["diagWindow"], WindowBounds);
 	        this.monitor = this.convertValues(source["monitor"], MonitorConfig);

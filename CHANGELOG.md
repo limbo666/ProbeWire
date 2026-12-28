@@ -2,6 +2,15 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.0.1] - 2026-12-28
+### Fixed & Improved
+- **Adaptive Multi-IP Adapter Selection & Supernet Calculation (`internal/netinfo`, `internal/netfp`, `internal/discovery/lan`, GUI & CLI):**
+  - **Fixed multi-IP dropdown collision:** each IPv4 address on an adapter now uses a unique selector key (`Name|IP`) instead of only the adapter name, displaying exact IP, CIDR, usable range, and subnet-matched gateway (e.g. `192.168.0.1/255.255.254.0` → **`192.168.0.0/23`**, covering `192.168.0.1 – 192.168.1.254`, `510` hosts, GW `192.168.1.1`).
+  - **Metric-sorted gateway matching:** `lookupDefaultGateways()` now collects all default gateways per interface sorted by lowest route metric and attaches only the gateway belonging to each IP's exact subnet.
+  - **Automatic target switching & memory:** switching to a different IP on the same adapter immediately updates `Targets`, re-detects that IP's **Network Fingerprint**, updates tool defaults, and remembers both the selected `LastAdapterID` (`Name|IP`) and per-adapter target lists (`AdapterTargets`) across refreshes and restarts.
+  - **New `Subnets` Popover beside `Targets`:** shows the active IP's mask, CIDR, usable IP range, host count, and gateway; lets you check/uncheck sibling IPs on the same adapter, append extra CIDRs/ranges, click **`All on Adapter`**, or reset to **`Selected Only`**.
+  - **Multi-IP safe backend & CLI:** `pickAdapter()` and `netfp.Detect()` honor `Name|IP` (and `RenewDHCP` strips `|IP` cleanly before invoking `ipconfig /renew`). `probewire-cli adapters` now displays `ID`, `TYPE`, `IP`, `MASK`, `CIDR`, `RANGE`, `GATEWAY`, and `HOSTS`.
+
 ## [1.0.0] - 2026-12-26
 ### Added
 - **Universal Read-Only SNMP v1/v2c Inventory (`internal/snmp`, show-only-if-applicable UI, CLI `snmp`):**

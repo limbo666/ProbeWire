@@ -67,7 +67,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">1.0.0</span>
+          <span id="versionLabel" class="app-ver">1.0.1</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -92,6 +92,7 @@
             <span>Targets</span>
             <input id="targetsInput" type="text" placeholder="192.168.1.0/24 or 192.168.1.1-50" spellcheck="false" />
           </label>
+          <button id="adapterSubnetsBtn" type="button" class="btn btn-sm" title="Inspect calculated subnet range and include additional IP ranges on this adapter">Subnets</button>
           <button id="refreshAdaptersBtn" class="btn btn-icon" title="Re-detect active network adapters and IP addresses">&#x21bb;</button>
           <button type="button" class="help-q" data-help="targets" aria-label="Help: Target Syntax">?</button>
         </div>
@@ -687,14 +688,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v1.0.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v1.0.1</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">1.0.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">1.0.1</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -729,7 +730,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v1.0.0</span>
+        <span id="statusVer">v1.0.1</span>
       </div>
     </footer>
   </div>
@@ -739,6 +740,24 @@
 
   <!-- Inline Device Type Picker Popover (supports presets + custom type!) -->
   <div id="typePicker" class="type-picker hidden" role="menu" aria-label="Set device type"></div>
+
+  <!-- Adapter Subnets & Range Popover (multi-IP & supernet aware) -->
+  <div id="subnetsPanel" class="columns-panel hidden" role="dialog" aria-label="Adapter subnets and target ranges" style="min-width:340px;max-width:440px">
+    <div class="hp-head">
+      <strong id="subnetsPanelTitle">Adapter Subnets</strong>
+      <div class="fp-header-actions">
+        <button id="subnetsAllBtn" type="button" class="btn btn-sm">All on Adapter</button>
+        <button id="subnetsResetBtn" type="button" class="btn btn-sm">Selected Only</button>
+        <button id="subnetsCloseBtn" type="button" class="btn btn-icon" title="Close">×</button>
+      </div>
+    </div>
+    <div id="subnetsActiveInfo" class="subnets-info mono">—</div>
+    <div id="subnetsList" class="subnets-list"></div>
+    <div class="form-row" style="margin-top:8px;margin-bottom:2px">
+      <label for="subnetsExtraInput">Additional CIDRs / Ranges (optional, comma-separated)</label>
+      <input id="subnetsExtraInput" type="text" class="mono" placeholder="e.g. 10.10.50.0/24, 172.16.0.1-50" spellcheck="false" />
+    </div>
+  </div>
 
   <!-- Column Chooser & Reorder Popover (Columns ▾ or right-click header) -->
   <div id="columnsPanel" class="columns-panel hidden" role="dialog" aria-label="Customize table columns">

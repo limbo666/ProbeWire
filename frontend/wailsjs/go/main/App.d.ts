@@ -130,6 +130,8 @@ export function QuitApp():Promise<void>;
 
 export function RefreshHost(arg1:string):Promise<models.Host>;
 
+export function RememberAdapterSelection(arg1:string,arg2:string):Promise<void>;
+
 export function RenameFingerprint(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RenewDHCP(arg1:string):Promise<string>;

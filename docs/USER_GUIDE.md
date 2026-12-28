@@ -39,7 +39,7 @@ At full HD (`≥ 1080 px`), the Host Inspector docks on the right. On half-scree
 ## Scanning Your Network
 
 1. **Select a Network Profile** (leave on **Default (Ad-hoc)** for a clean one-off scan).
-2. **Choose an Adapter** — ProbeWire automatically prefers your active physical Ethernet or Wi-Fi adapter with a gateway over virtual adapters (VMware/WSL).
+2. **Choose an Adapter / IP** — ProbeWire lists each active IPv4 address individually (`[LAN] Ethernet — 192.168.0.1 (192.168.0.0/23 · GW 192.168.1.1)`), properly handles supernets like `/23` (`255.255.254.0` → `192.168.0.1–192.168.1.254`), automatically switches **Targets** and **Network Fingerprint** when you pick another IP on the same adapter, and remembers your choice across restarts. Click **Subnets** beside **Targets** to inspect the exact range or include additional subnets on the same adapter (e.g., **All on Adapter** or extra CIDRs).
 3. **Target Syntax** — accepts:
    - Single CIDR: `192.168.1.0/24` (up to `/16`)
    - Short IP range: `192.168.1.1-50`

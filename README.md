@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-0e639c" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/version-1.0.1-0e639c" alt="Version 1.0.1" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,10 @@
 
 ---
 
-## Key Features (v1.0.0)
+## Key Features (v1.0.1)
+
+- **Adaptive Multi-IP Adapter & Supernet Selection** (`internal/netinfo`, **`Subnets`** popover, CLI `adapters`):
+  - Unique `Name|IP` selector entries with accurate CIDR/range calculation for supernets (e.g. `/23` → `192.168.0.1–192.168.1.254`), metric-sorted subnet gateway matching, automatic target/fingerprint switching, and per-IP memory across restarts.
 
 - **Universal Read-Only SNMP v1/v2c Inventory** (`internal/snmp`, **Tools → SNMP Query**, CLI `snmp`) — *shown only when applicable*:
   - Pure-Go ASN.1 BER reader for managed switches, business routers, network printers, NAS, and UPS units (`sysName`, `sysDescr`, `sysUpTime`, `sysLocation`, `sysContact`, Printer-MIB `Page Count`, and `ifTable` interfaces).
@@ -116,9 +119,9 @@
 ## Quick Start
 
 ### Option 1: Download Prebuilt Windows Portable ZIP
-Grab **`probewire-v1.0.0-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
+Grab **`probewire-v1.0.1-windows-amd64.zip`** (and optional `SHA256SUMS.txt`) from the [GitHub Releases](https://github.com/limbo666/ProbeWire/releases) page, extract to any folder, and run `probewire.exe` directly — no installer required. Keeping `probewire.exe` and `probewire-cli.exe` in the same folder lets both share your portable settings and network fingerprints (`probewire-fingerprints.json`, `probewire-data.json`).
 
-> *Verify checksum:* `Get-FileHash .\probewire-v1.0.0-windows-amd64.zip -Algorithm SHA256`  
+> *Verify checksum:* `Get-FileHash .\probewire-v1.0.1-windows-amd64.zip -Algorithm SHA256`  
 > *Note:* Unsigned open-source builds may show a one-time Windows SmartScreen prompt on first launch (click **More info → Run anyway**), or build directly from source below.
 
 ### Option 2: Build from Source (Windows)
@@ -282,6 +285,7 @@ ProbeWire/
 - **v0.9.0** — **Interactive Network Topology View** (`internal/topology`, pure-SVG pan/zoom map, color modes, detail drawer, SVG/DOT/JSON export, CLI `topology`) & on-demand **Refresh Host Status Now**
 - **v0.9.1** — **Zero-Driver Device Name Discovery Pack** (Direct Gateway DNS `PTR`, expanded mDNS for phones/TVs/UPS, WS-Discovery ONVIF, LLMNR fallback, sticky observed-name memory)
 - **v1.0.0** — **Universal Read-Only SNMP v1/v2c Inventory** (`internal/snmp`, *show only if applicable* Inspector tab & context action, **Tools → SNMP Query**, CLI `snmp`) + customizable Right-Click Menu Items
+- **v1.0.1** — **Adaptive Multi-IP Adapter & Supernet Selection** (unique `Name|IP` selector, `/23` & supernet range accuracy, metric-sorted subnet gateway matching, per-IP target memory & **`Subnets`** popover)
 
 ---
 

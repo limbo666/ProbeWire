@@ -146,10 +146,18 @@ func main() {
 			fatal(err)
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tTYPE\tIP\tCIDR\tGATEWAY\tMAC\tHOSTS")
+		fmt.Fprintln(w, "ID\tTYPE\tIP\tMASK\tCIDR\tRANGE\tGATEWAY\tHOSTS")
 		for _, a := range adapters {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\n",
-				a.Name, a.Type, a.IP, a.CIDR, emptyDash(a.Gateway), emptyDash(a.MAC), a.HostCount)
+			rng := "—"
+			if a.FirstIP != "" && a.LastIP != "" {
+				rng = a.FirstIP + "-" + a.LastIP
+			}
+			id := a.ID
+			if id == "" {
+				id = a.Name
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n",
+				id, a.Type, a.IP, a.Mask, a.CIDR, rng, emptyDash(a.Gateway), a.HostCount)
 		}
 		_ = w.Flush()
 
