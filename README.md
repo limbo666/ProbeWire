@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.2.0-0e639c" alt="Version 1.2.0" />
+  <img src="https://img.shields.io/badge/version-1.3.0-0e639c" alt="Version 1.3.0" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,11 @@
 
 ---
 
-## Key Features (v1.2.0)
+## Key Features (v1.3.0)
+
+- **LAN Security & UPnP Port-Forward Audit:** checks discovered hosts for risky open ports (Telnet, FTP, VNC, RDP, cameras/RTSP, HTTP-only admin, conflicts) and queries router **UPnP IGD port forwards** locally (GUI `Tools` + CLI `security`).
+- **Zero-Admin Traceroute & DNS Benchmark:** native Windows `iphlpapi.dll` TTL traceroute (no admin/raw sockets) + side-by-side DNS latency & consistency check across router, custom DNS, `1.1.1.1`, `8.8.8.8`, and `9.9.9.9` (GUI `Tools` + CLI `trace` / `dns`).
+- **Standalone Printable HTML Audit Report:** one-click single-file report (`Export ▾ → Export Printable HTML Report…`, `Tools`, CLI `report`) with KPI cards, multi-subnet summary, security findings, hosts, and events.
 
 - **Multi-Subnet Management Pack** *(auto-hidden on single-subnet LANs)*:
   - Combined monitoring across multiple routed subnets or VLANs (e.g. `192.168.0.0/24, 192.168.126.0/24, 10.10.10.0/24`) with clickable **per-subnet summary pills** (`All`, `192.168.0.0/24 (42/45)`, …), auto-shown **`Subnet`** column, multi-select **`Filters ▾ → Subnet`**, persistent **`Group by Subnet`** headers, and multi-segment **Topology** buses (`LAN <subnet>`).

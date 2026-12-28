@@ -2,6 +2,19 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.3.0] - 2026-12-28
+### Added
+- **LAN Security & UPnP Port-Forward Audit (`internal/security`, `Tools`, CLI `security`):**
+  - Pure-Go SSDP `M-SEARCH` + SOAP IGD query discovers active **UPnP router port forwards** (`GetExternalIPAddress`, `GetGenericPortMappingEntry`) with zero admin privileges.
+  - Audits loaded hosts (skipping `TEMP` parked hosts) for Telnet (`23`), FTP (`21`), VNC (`5900`/`5901`), RDP (`3389`), exposed camera/DVR ports (`554`, `34567`, `37777`), HTTP-only admin interfaces, duplicate MACs, and active IP conflicts with a `0–100` score and actionable advice.
+- **Zero-Admin Traceroute & DNS Benchmark (`internal/netdiag`, `Tools`, CLI `trace` & `dns`):**
+  - **Traceroute** uses native Windows `iphlpapi.dll` `IcmpSendEcho` with incrementing TTL (`1–40`), reverse DNS, LAN/WAN scope tagging, and zero raw sockets or console windows.
+  - **DNS Benchmark** compares A-record latency & answer consistency across your router/gateway, optional custom DNS, Cloudflare (`1.1.1.1`), Google (`8.8.8.8`), and Quad9 (`9.9.9.9`) to spot slow or mismatched resolvers.
+- **Standalone Printable HTML Audit Report (`internal/report`, `Export ▾`, `Tools`, CLI `report`):**
+  - Generates a single-file, XSS-escaped, print-ready (`@media print`) HTML report with KPI summary cards, multi-subnet totals, LAN Security & UPnP findings, full Hosts table, and recent Events.
+### Fixed
+- **Context Menu Color Swatches:** scoped `.ctx-menu > button` and switched `.ctx-color-row` to an **8 × 2 grid of 14px circular dots** so swatches no longer stretch into full-width bars.
+
 ## [1.2.0] - 2026-12-28
 ### Added
 - **Multi-Subnet Management Pack (Combined View Across Routed Networks & VLANs):**

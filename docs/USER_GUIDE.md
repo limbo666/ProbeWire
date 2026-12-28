@@ -221,6 +221,26 @@ CLI equivalent:
 
 ---
 
+## Security Audit, Traceroute, DNS Benchmark & HTML Report (`v1.3.0`)
+
+All three utilities run **100% locally with zero drivers and zero administrator rights**:
+
+- **LAN Security & UPnP Port-Forward Audit (`Tools`):** flags risky open ports (Telnet `23`, FTP `21`, VNC `5900`/`5901`, RDP `3389`, exposed camera/DVR streams `554`/`34567`/`37777`, HTTP-only admin UIs, duplicate MACs, active IP conflicts) and checks router **UPnP IGD** port forwards via SSDP + SOAP (skips `TEMP` parked hosts).
+- **Traceroute (Zero-Admin, `Tools`):** increments IPv4 TTL (`1–40`) using Windows `iphlpapi.dll` `IcmpSendEcho` with reverse DNS and LAN/WAN hop scope tags.
+- **DNS Benchmark & Resolver Check (`Tools`):** compares A-record latency and answer consistency across your router/gateway, optional custom DNS, Cloudflare (`1.1.1.1`), Google (`8.8.8.8`), and Quad9 (`9.9.9.9`).
+- **Printable HTML Audit Report (`Export ▾` & `Tools`):** exports a single-file, XSS-escaped, `@media print` HTML report with KPI summary cards, multi-subnet totals, security & UPnP findings, hosts table, and recent events.
+
+CLI equivalents:
+
+```powershell
+.\dist\probewire-cli.exe security --from scan.json
+.\dist\probewire-cli.exe trace 1.1.1.1 --hops 20
+.\dist\probewire-cli.exe dns --domain example.com
+.\dist\probewire-cli.exe report --from scan.json --security=true --out report.html
+```
+
+---
+
 ## Snapshot Diff Compare (`Tools` & CLI `diff`)
 
 Compare any two saved ProbeWire JSON scan exports — or compare your live **Current Scan** directly against an older baseline JSON — to see what changed on a network over time:

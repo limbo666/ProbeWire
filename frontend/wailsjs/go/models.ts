@@ -1270,6 +1270,134 @@ export namespace models {
 
 }
 
+export namespace netdiag {
+	
+	export class DNSResult {
+	    label: string;
+	    server: string;
+	    ok: boolean;
+	    rttMs: number;
+	    answers?: string[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DNSResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.server = source["server"];
+	        this.ok = source["ok"];
+	        this.rttMs = source["rttMs"];
+	        this.answers = source["answers"];
+	        this.error = source["error"];
+	    }
+	}
+	export class DNSReport {
+	    domain: string;
+	    fastest?: string;
+	    consistent: boolean;
+	    note?: string;
+	    results: DNSResult[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DNSReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.domain = source["domain"];
+	        this.fastest = source["fastest"];
+	        this.consistent = source["consistent"];
+	        this.note = source["note"];
+	        this.results = this.convertValues(source["results"], DNSResult);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class TraceHop {
+	    hop: number;
+	    ip?: string;
+	    hostname?: string;
+	    rttMs?: number;
+	    timedOut?: boolean;
+	    isPrivate?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TraceHop(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hop = source["hop"];
+	        this.ip = source["ip"];
+	        this.hostname = source["hostname"];
+	        this.rttMs = source["rttMs"];
+	        this.timedOut = source["timedOut"];
+	        this.isPrivate = source["isPrivate"];
+	    }
+	}
+	export class TraceResult {
+	    target: string;
+	    targetIp: string;
+	    maxHops: number;
+	    completed: boolean;
+	    durationMs: number;
+	    hops: TraceHop[];
+	
+	    static createFrom(source: any = {}) {
+	        return new TraceResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target = source["target"];
+	        this.targetIp = source["targetIp"];
+	        this.maxHops = source["maxHops"];
+	        this.completed = source["completed"];
+	        this.durationMs = source["durationMs"];
+	        this.hops = this.convertValues(source["hops"], TraceHop);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace netfp {
 	
 	export class CustomCommand {
@@ -1374,6 +1502,152 @@ export namespace netfp {
 		    return a;
 		}
 	}
+
+}
+
+export namespace security {
+	
+	export class Finding {
+	    severity: string;
+	    category: string;
+	    ip?: string;
+	    name?: string;
+	    port?: number;
+	    title: string;
+	    recommendation: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Finding(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.severity = source["severity"];
+	        this.category = source["category"];
+	        this.ip = source["ip"];
+	        this.name = source["name"];
+	        this.port = source["port"];
+	        this.title = source["title"];
+	        this.recommendation = source["recommendation"];
+	    }
+	}
+	export class PortMapping {
+	    externalPort: number;
+	    protocol: string;
+	    internalClient: string;
+	    internalPort: number;
+	    enabled: boolean;
+	    description?: string;
+	    leaseDuration?: number;
+	    risk: string;
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PortMapping(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.externalPort = source["externalPort"];
+	        this.protocol = source["protocol"];
+	        this.internalClient = source["internalClient"];
+	        this.internalPort = source["internalPort"];
+	        this.enabled = source["enabled"];
+	        this.description = source["description"];
+	        this.leaseDuration = source["leaseDuration"];
+	        this.risk = source["risk"];
+	        this.note = source["note"];
+	    }
+	}
+	export class UPnPReport {
+	    found: boolean;
+	    location?: string;
+	    routerName?: string;
+	    externalIp?: string;
+	    serviceType?: string;
+	    mappings: PortMapping[];
+	    note?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UPnPReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.found = source["found"];
+	        this.location = source["location"];
+	        this.routerName = source["routerName"];
+	        this.externalIp = source["externalIp"];
+	        this.serviceType = source["serviceType"];
+	        this.mappings = this.convertValues(source["mappings"], PortMapping);
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AuditReport {
+	    // Go type: time
+	    generatedAt: any;
+	    hostCount: number;
+	    score: number;
+	    highCount: number;
+	    mediumCount: number;
+	    lowCount: number;
+	    upnp: UPnPReport;
+	    findings: Finding[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AuditReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.generatedAt = this.convertValues(source["generatedAt"], null);
+	        this.hostCount = source["hostCount"];
+	        this.score = source["score"];
+	        this.highCount = source["highCount"];
+	        this.mediumCount = source["mediumCount"];
+	        this.lowCount = source["lowCount"];
+	        this.upnp = this.convertValues(source["upnp"], UPnPReport);
+	        this.findings = this.convertValues(source["findings"], Finding);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
 
 }
 

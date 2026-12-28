@@ -24,7 +24,10 @@ import (
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
 	"github.com/probewire/probewire/internal/netfp"
+	"github.com/probewire/probewire/internal/netdiag"
 	"github.com/probewire/probewire/internal/netinfo"
+	"github.com/probewire/probewire/internal/report"
+	"github.com/probewire/probewire/internal/security"
 	"github.com/probewire/probewire/internal/snmp"
 	"github.com/probewire/probewire/internal/topology"
 	"github.com/probewire/probewire/internal/tray"
@@ -2311,4 +2314,89 @@ func (a *App) ClearIPHistory(ip string) error {
 		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
 	}
 	return nil
+}
+
+// RunSecurityAudit inspects the current scan hosts and optionally queries router UPnP IGD port forwards.
+func (a *App) RunSecurityAudit(includeUPnP bool) security.AuditReport {
+	a.mu.Lock()
+	hosts := append([]models.Host(nil), a.lastScan.Hosts...)
+	a.mu.Unlock()
+	var upnpRep security.UPnPReport
+	if includeUPnP {
+		ctx, cancel := context.WithTimeout(a.ctx, 8*time.Second)
+		defer cancel()
+		upnpRep = security.DiscoverUPnP(ctx, 2200*time.Millisecond)
+	} else {
+		upnpRep = security.UPnPReport{Mappings: []security.PortMapping{}, Note: "UPnP router check skipped."}
+	}
+	return security.AuditHosts(hosts, upnpRep)
+}
+
+// RunTraceroute runs a zero-admin IPv4 traceroute using native Windows iphlpapi IcmpSendEcho TTL hops.
+func (a *App) RunTraceroute(target string, maxHops int) (netdiag.TraceResult, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 40*time.Second)
+	defer cancel()
+	return netdiag.Traceroute(ctx, target, maxHops, 800*time.Millisecond, nil)
+}
+
+// RunDNSBenchmark compares lookup latency and answer consistency across gateway, optional custom DNS, 1.1.1.1, 8.8.8.8 & 9.9.9.9.
+func (a *App) RunDNSBenchmark(domain, customDNS string) netdiag.DNSReport {
+	gw := ""
+	a.mu.Lock()
+	gw = a.activeFP.GatewayIP
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	return netdiag.BenchmarkDNS(ctx, domain, gw, customDNS, 1200*time.Millisecond)
+}
+
+// ExportHTMLReport saves a standalone, printable HTML network & security audit report.
+func (a *App) ExportHTMLReport(includeSecurity bool) (string, error) {
+	a.mu.Lock()
+	summary := a.lastScan
+	hosts := append([]models.Host(nil), a.lastScan.Hosts...)
+	label := a.activeFP.Name
+	a.mu.Unlock()
+	if len(hosts) == 0 {
+		return "", fmt.Errorf("no hosts loaded to export")
+	}
+	if label == "" {
+		if p, ok := a.engine.Store.GetProfile(a.engine.GetSettings().ActiveProfileID); ok && p.Name != "" {
+			label = p.Name
+		} else {
+			label = "Network Audit Report"
+		}
+	}
+	path, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "Export Printable HTML Audit Report",
+		DefaultFilename: fmt.Sprintf("probewire-report-%s.html", time.Now().Format("20060102-150405")),
+		Filters:         []wailsRuntime.FileFilter{{DisplayName: "HTML Files (*.html)", Pattern: "*.html"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	var secPtr *security.AuditReport
+	if includeSecurity {
+		ctx, cancel := context.WithTimeout(a.ctx, 6*time.Second)
+		upnpRep := security.DiscoverUPnP(ctx, 1800*time.Millisecond)
+		cancel()
+		sec := security.AuditHosts(hosts, upnpRep)
+		secPtr = &sec
+	}
+	data, err := report.BuildHTML(report.Data{
+		Title:    label,
+		Version:  version.Version,
+		CIDR:     summary.Targets,
+		Summary:  summary,
+		Hosts:    hosts,
+		Events:   a.tracker.Events(),
+		Security: secPtr,
+	})
+	if err != nil {
+		return "", err
+	}
+	if err := export.WriteFile(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
 }

@@ -40,6 +40,59 @@ func PingOnce(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64, ttl
 	return icmpPing(destIP, timeout)
 }
 
+// PingWithTTL sends one ICMP Echo Request with a specific IP TTL (used for zero-admin Traceroute).
+// status == 0 means destination reached (IP_SUCCESS); 11013 means IP_TTL_EXPIRED_TRANSIT.
+func PingWithTTL(destIP net.IP, ttl byte, timeout time.Duration) (responderIP string, reached bool, expired bool, rttMs float64) {
+	dst, valid := ipToUint32LE(destIP)
+	if !valid {
+		return "", false, false, 0
+	}
+	timeoutMs := uint32(timeout.Milliseconds())
+	if timeoutMs < 150 {
+		timeoutMs = 150
+	}
+	h, _, _ := procIcmpCreateFile.Call()
+	if h == 0 || h == invalidHandleValue {
+		return "", false, false, 0
+	}
+	defer procIcmpCloseHandle.Call(h)
+
+	payload := []byte("probewire")
+	replySize := uint32(unsafe.Sizeof(icmpEchoReply{})) + uint32(len(payload)) + 64
+	replyBuf := make([]byte, replySize)
+	opts := ipOptionInfo{TTL: ttl}
+
+	start := time.Now()
+	ret, _, _ := procIcmpSendEcho.Call(
+		h,
+		uintptr(dst),
+		uintptr(unsafe.Pointer(&payload[0])),
+		uintptr(len(payload)),
+		uintptr(unsafe.Pointer(&opts)),
+		uintptr(unsafe.Pointer(&replyBuf[0])),
+		uintptr(replySize),
+		uintptr(timeoutMs),
+	)
+	elapsed := float64(time.Since(start).Microseconds()) / 1000.0
+	if ret == 0 {
+		return "", false, false, 0
+	}
+	reply := (*icmpEchoReply)(unsafe.Pointer(&replyBuf[0]))
+	addr := reply.Address
+	ipStr := net.IPv4(byte(addr), byte(addr>>8), byte(addr>>16), byte(addr>>24)).String()
+	if reply.RoundTripTime > 0 && elapsed < float64(reply.RoundTripTime) {
+		elapsed = float64(reply.RoundTripTime)
+	}
+	switch reply.Status {
+	case 0: // IP_SUCCESS
+		return ipStr, true, false, elapsed
+	case 11013: // IP_TTL_EXPIRED_TRANSIT
+		return ipStr, false, true, elapsed
+	default:
+		return "", false, false, 0
+	}
+}
+
 func icmpPing(destIP net.IP, timeout time.Duration) (ok bool, rttMs float64, ttl int) {
 	dst, valid := ipToUint32LE(destIP)
 	if !valid {

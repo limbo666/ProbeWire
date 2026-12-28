@@ -8,6 +8,8 @@ import {netfp} from '../models';
 import {actions} from '../models';
 import {snmp} from '../models';
 import {wlan} from '../models';
+import {netdiag} from '../models';
+import {security} from '../models';
 import {diag} from '../models';
 
 export function AcknowledgeEvents():Promise<void>;
@@ -59,6 +61,8 @@ export function ExportDiffJSON(arg1:diff.Report):Promise<string>;
 export function ExportEventsCSV():Promise<string>;
 
 export function ExportEventsJSON():Promise<string>;
+
+export function ExportHTMLReport(arg1:boolean):Promise<string>;
 
 export function ExportJSON():Promise<string>;
 
@@ -149,6 +153,12 @@ export function ResetAllSettings():Promise<void>;
 export function ResetBaseline():Promise<void>;
 
 export function RunCustomCommand(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function RunDNSBenchmark(arg1:string,arg2:string):Promise<netdiag.DNSReport>;
+
+export function RunSecurityAudit(arg1:boolean):Promise<security.AuditReport>;
+
+export function RunTraceroute(arg1:string,arg2:number):Promise<netdiag.TraceResult>;
 
 export function SaveAnnotation(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:string):Promise<Record<string, any>>;
 

@@ -102,6 +102,10 @@ export function ExportEventsJSON() {
   return window['go']['main']['App']['ExportEventsJSON']();
 }
 
+export function ExportHTMLReport(arg1) {
+  return window['go']['main']['App']['ExportHTMLReport'](arg1);
+}
+
 export function ExportJSON() {
   return window['go']['main']['App']['ExportJSON']();
 }
@@ -280,6 +284,18 @@ export function ResetBaseline() {
 
 export function RunCustomCommand(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['RunCustomCommand'](arg1, arg2, arg3, arg4);
+}
+
+export function RunDNSBenchmark(arg1, arg2) {
+  return window['go']['main']['App']['RunDNSBenchmark'](arg1, arg2);
+}
+
+export function RunSecurityAudit(arg1) {
+  return window['go']['main']['App']['RunSecurityAudit'](arg1);
+}
+
+export function RunTraceroute(arg1, arg2) {
+  return window['go']['main']['App']['RunTraceroute'](arg1, arg2);
 }
 
 export function SaveAnnotation(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {

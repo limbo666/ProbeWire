@@ -3651,6 +3651,107 @@ function bindEvents() {
   });
   el('exportCsvBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportCSV(); if (p) toast(`Saved CSV: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
   el('exportJsonBtn').addEventListener('click', async () => { try { const p = await getApp()?.ExportJSON(); if (p) toast(`Saved JSON: ${p}`); } catch (e) { toast(`${e}`, 3500); } });
+  const exportHtmlReport = async () => {
+    try {
+      const withSec = el('toolSecUpnpChk') ? !!el('toolSecUpnpChk').checked : true;
+      const p = await getApp()?.ExportHTMLReport(withSec);
+      if (p) toast(`Saved HTML report: ${p}`, 3500);
+    } catch (e) { toast(`${e}`, 3500); }
+  };
+  el('exportHtmlBtn')?.addEventListener('click', exportHtmlReport);
+  el('toolReportHtmlBtn')?.addEventListener('click', exportHtmlReport);
+
+  el('toolSecBtn')?.addEventListener('click', async () => {
+    const out = el('toolSecOut');
+    const scoreEl = el('toolSecScore');
+    const btn = el('toolSecBtn');
+    const includeUPnP = !!el('toolSecUpnpChk')?.checked;
+    if (btn) { btn.disabled = true; btn.textContent = 'Auditing…'; }
+    if (out) out.textContent = includeUPnP ? 'Checking loaded hosts and router UPnP IGD port forwards…' : 'Auditing loaded hosts…';
+    try {
+      const rep = await getApp()?.RunSecurityAudit(includeUPnP);
+      if (!rep) return;
+      if (scoreEl) scoreEl.textContent = `Score: ${rep.score}/100  (H:${rep.highCount} M:${rep.mediumCount} L:${rep.lowCount})`;
+      const lines = [
+        `Security Score: ${rep.score}/100   Hosts: ${rep.hostCount}   High: ${rep.highCount}   Medium: ${rep.mediumCount}   Low: ${rep.lowCount}`,
+        rep.upnp?.found
+          ? `UPnP IGD: ${rep.upnp.routerName || 'Router'}  External IP: ${rep.upnp.externalIp || '—'}  Active forwards: ${(rep.upnp.mappings || []).length}`
+          : `UPnP IGD: ${rep.upnp?.note || 'Not found'}`,
+        ''
+      ];
+      if ((rep.findings || []).length === 0) {
+        lines.push('No security findings detected.');
+      } else {
+        for (const f of rep.findings) {
+          const loc = f.ip ? (f.port ? `${f.ip}:${f.port}` : f.ip) : 'Router';
+          lines.push(`[${String(f.severity || '').toUpperCase().padEnd(6)}] ${loc.padEnd(20)} ${f.title}`);
+          if (f.recommendation) lines.push(`         → ${f.recommendation}`);
+        }
+      }
+      if (out) out.textContent = lines.join('\n');
+    } catch (e) {
+      if (out) out.textContent = `Audit error: ${e}`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Run Security Audit'; }
+    }
+  });
+
+  el('toolTraceBtn')?.addEventListener('click', async () => {
+    const target = (el('toolTraceTarget')?.value || '').trim();
+    if (!target) return toast('Enter a host or IPv4 address', 2400);
+    const maxHops = Math.max(1, Math.min(40, Number(el('toolTraceHops')?.value) || 20));
+    const btn = el('toolTraceBtn');
+    const out = el('toolTraceOut');
+    if (btn) { btn.disabled = true; btn.textContent = 'Tracing…'; }
+    if (out) out.textContent = `Tracing route to ${target} (max ${maxHops} hops)…`;
+    try {
+      const r = await getApp()?.RunTraceroute(target, maxHops);
+      if (!r) return;
+      const lines = [`Traceroute to ${r.target} (${r.targetIp || '?'}) — ${(r.durationMs / 1000).toFixed(2)}s${r.completed ? ' [reached]' : ' [incomplete]'}`, ''];
+      for (const h of (r.hops || [])) {
+        if (h.timedOut) {
+          lines.push(`  ${String(h.hop).padStart(2)}   *          timeout`);
+        } else {
+          const sc = h.isPrivate ? 'LAN ' : 'WAN ';
+          lines.push(`  ${String(h.hop).padStart(2)}   ${(h.ip || '').padEnd(15)}  ${String(h.rttMs.toFixed(1) + ' ms').padStart(8)}  ${sc} ${h.hostname || ''}`);
+        }
+      }
+      if (out) out.textContent = lines.join('\n');
+    } catch (e) {
+      if (out) out.textContent = `Traceroute error: ${e}`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Run Traceroute'; }
+    }
+  });
+
+  el('toolDnsBtn')?.addEventListener('click', async () => {
+    const domain = (el('toolDnsDomain')?.value || 'example.com').trim();
+    const custom = (el('toolDnsCustom')?.value || '').trim();
+    const btn = el('toolDnsBtn');
+    const out = el('toolDnsOut');
+    if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
+    if (out) out.textContent = `Benchmarking DNS resolvers for ${domain}…`;
+    try {
+      const rep = await getApp()?.RunDNSBenchmark(domain, custom);
+      if (!rep) return;
+      const lines = [`DNS Benchmark for ${rep.domain}`, ''];
+      for (const r of (rep.results || [])) {
+        if (!r.ok) {
+          lines.push(`  ${r.label.padEnd(12)} ${(r.server || '').padEnd(18)} ERR   ${r.error || ''}`);
+        } else {
+          lines.push(`  ${r.label.padEnd(12)} ${(r.server || '').padEnd(18)} ${String(r.rttMs.toFixed(1) + ' ms').padStart(8)}  ${(r.answers || []).join(', ')}`);
+        }
+      }
+      lines.push('');
+      if (rep.fastest) lines.push(`Fastest: ${rep.fastest}`);
+      if (rep.note) lines.push(`Note:    ${rep.note}`);
+      if (out) out.textContent = lines.join('\n');
+    } catch (e) {
+      if (out) out.textContent = `DNS error: ${e}`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Run DNS Benchmark'; }
+    }
+  });
 
   el('ctxMenu').querySelectorAll('[data-ctx]').forEach((btn) => btn.addEventListener('click', async () => {
     const h = state.ctxIP ? state.hosts.get(state.ctxIP) : null;

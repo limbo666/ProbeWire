@@ -23,6 +23,9 @@ import (
 	"github.com/probewire/probewire/internal/export"
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
+	"github.com/probewire/probewire/internal/netdiag"
+	"github.com/probewire/probewire/internal/report"
+	"github.com/probewire/probewire/internal/security"
 	"github.com/probewire/probewire/internal/snmp"
 	"github.com/probewire/probewire/internal/topology"
 	"github.com/probewire/probewire/internal/version"
@@ -181,6 +184,186 @@ func main() {
 			info.CIDR, info.Network, info.Mask, info.Wildcard,
 			info.FirstUsable, info.LastUsable, info.Broadcast,
 			info.UsableHosts, info.TotalIPs, info.IsPrivate)
+
+	case "trace":
+		fs := flag.NewFlagSet("trace", flag.ExitOnError)
+		maxHops := fs.Int("hops", 20, "Maximum TTL hops (1-40)")
+		timeoutMs := fs.Int("timeout", 800, "Per-hop timeout (ms)")
+		format := fs.String("format", "table", "Output format: table | json")
+		if len(os.Args) < 3 {
+			fatal(fmt.Errorf("usage: probewire-cli trace <host|IP> [--hops 20] [--timeout 800] [--format table|json]"))
+		}
+		target := os.Args[2]
+		_ = fs.Parse(os.Args[3:])
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		res, err := netdiag.Traceroute(ctx, target, *maxHops, time.Duration(*timeoutMs)*time.Millisecond, nil)
+		if err != nil {
+			fatal(err)
+		}
+		if strings.ToLower(*format) == "json" {
+			data, _ := json.MarshalIndent(res, "", "  ")
+			fmt.Println(string(data))
+		} else {
+			fmt.Printf("Traceroute to %s (%s), max %d hops:\n", res.Target, res.TargetIP, res.MaxHops)
+			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+			fmt.Fprintln(w, "HOP\tIP\tRTT\tSCOPE\tHOST")
+			for _, h := range res.Hops {
+				if h.TimedOut {
+					fmt.Fprintf(w, "%d\t*\t—\t—\t(timeout)\n", h.Hop)
+					continue
+				}
+				scope := "public"
+				if h.IsPrivate {
+					scope = "private"
+				}
+				fmt.Fprintf(w, "%d\t%s\t%.1f ms\t%s\t%s\n", h.Hop, h.IP, h.RTTMs, scope, emptyDash(h.Hostname))
+			}
+			_ = w.Flush()
+		}
+
+	case "dns":
+		fs := flag.NewFlagSet("dns", flag.ExitOnError)
+		domain := fs.String("domain", "example.com", "Domain name to query")
+		server := fs.String("server", "", "Optional custom DNS server IP")
+		gw := fs.String("gateway", "", "Optional router/gateway DNS IP")
+		format := fs.String("format", "table", "Output format: table | json")
+		_ = fs.Parse(os.Args[2:])
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		rep := netdiag.BenchmarkDNS(ctx, *domain, *gw, *server, 1200*time.Millisecond)
+		if strings.ToLower(*format) == "json" {
+			data, _ := json.MarshalIndent(rep, "", "  ")
+			fmt.Println(string(data))
+		} else {
+			fmt.Printf("DNS Benchmark for %s\n", rep.Domain)
+			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+			fmt.Fprintln(w, "LABEL\tSERVER\tRTT\tSTATUS\tANSWERS")
+			for _, r := range rep.Results {
+				if !r.OK {
+					fmt.Fprintf(w, "%s\t%s\t—\tERR\t%s\n", r.Label, r.Server, r.Error)
+					continue
+				}
+				fmt.Fprintf(w, "%s\t%s\t%.1f ms\tOK\t%s\n", r.Label, r.Server, r.RTTMs, strings.Join(r.Answers, ", "))
+			}
+			_ = w.Flush()
+			if rep.Fastest != "" {
+				fmt.Printf("Fastest: %s\n", rep.Fastest)
+			}
+			if rep.Note != "" {
+				fmt.Printf("Note: %s\n", rep.Note)
+			}
+		}
+
+	case "security":
+		fs := flag.NewFlagSet("security", flag.ExitOnError)
+		fromFile := fs.String("from", "", "Saved ProbeWire JSON scan file (runs live quick scan if omitted)")
+		noUPnP := fs.Bool("no-upnp", false, "Skip router UPnP port-forward check")
+		format := fs.String("format", "table", "Output format: table | json")
+		_ = fs.Parse(os.Args[2:])
+		var hosts []models.Host
+		if *fromFile != "" {
+			raw, err := os.ReadFile(*fromFile)
+			if err != nil {
+				fatal(err)
+			}
+			var sum models.ScanSummary
+			if err := json.Unmarshal(raw, &sum); err == nil && len(sum.Hosts) > 0 {
+				hosts = sum.Hosts
+			} else if err := json.Unmarshal(raw, &hosts); err != nil {
+				fatal(fmt.Errorf("could not parse %s as scan JSON", *fromFile))
+			}
+		} else {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			defer stop()
+			sum, err := eng.Scan(ctx, eng.ProfileConfig("standard"), lan.Callbacks{})
+			if err != nil {
+				fatal(err)
+			}
+			hosts = sum.Hosts
+		}
+		upnpRep := security.UPnPReport{Mappings: []security.PortMapping{}, Note: "Skipped."}
+		if !*noUPnP {
+			uCtx, uCancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer uCancel()
+			upnpRep = security.DiscoverUPnP(uCtx, 2000*time.Millisecond)
+		}
+		rep := security.AuditHosts(hosts, upnpRep)
+		if strings.ToLower(*format) == "json" {
+			data, _ := json.MarshalIndent(rep, "", "  ")
+			fmt.Println(string(data))
+		} else {
+			fmt.Printf("Security Score: %d/100  (high=%d medium=%d low=%d, hosts=%d)\n", rep.Score, rep.HighCount, rep.MediumCount, rep.LowCount, rep.HostCount)
+			if upnpRep.Found {
+				fmt.Printf("UPnP IGD: %s  External IP: %s  Active forwards: %d\n", upnpRep.RouterName, emptyDash(upnpRep.ExternalIP), len(upnpRep.Mappings))
+			} else {
+				fmt.Printf("UPnP IGD: %s\n", upnpRep.Note)
+			}
+			if len(rep.Findings) > 0 {
+				w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+				fmt.Fprintln(w, "\nSEV\tIP\tPORT\tFINDING")
+				for _, f := range rep.Findings {
+					p := "—"
+					if f.Port > 0 {
+						p = strconv.Itoa(f.Port)
+					}
+					fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", strings.ToUpper(f.Severity), emptyDash(f.IP), p, f.Title)
+				}
+				_ = w.Flush()
+			}
+		}
+
+	case "report":
+		fs := flag.NewFlagSet("report", flag.ExitOnError)
+		fromFile := fs.String("from", "", "Saved ProbeWire JSON scan file")
+		title := fs.String("title", "Network Audit Report", "Report title")
+		withSec := fs.Bool("security", true, "Include LAN Security & UPnP section")
+		outFile := fs.String("out", "probewire-report.html", "Output HTML report path")
+		_ = fs.Parse(os.Args[2:])
+		var sum models.ScanSummary
+		if *fromFile != "" {
+			raw, err := os.ReadFile(*fromFile)
+			if err != nil {
+				fatal(err)
+			}
+			if err := json.Unmarshal(raw, &sum); err != nil || len(sum.Hosts) == 0 {
+				var hs []models.Host
+				if err2 := json.Unmarshal(raw, &hs); err2 != nil {
+					fatal(fmt.Errorf("could not parse %s as scan JSON", *fromFile))
+				}
+				sum.Hosts = hs
+			}
+		} else {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+			defer stop()
+			var err error
+			sum, err = eng.Scan(ctx, eng.ProfileConfig("standard"), lan.Callbacks{})
+			if err != nil {
+				fatal(err)
+			}
+		}
+		var secPtr *security.AuditReport
+		if *withSec {
+			uCtx, uCancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer uCancel()
+			sec := security.AuditHosts(sum.Hosts, security.DiscoverUPnP(uCtx, 1800*time.Millisecond))
+			secPtr = &sec
+		}
+		htmlBytes, err := report.BuildHTML(report.Data{
+			Title:    *title,
+			Version:  version.Version,
+			CIDR:     sum.Targets,
+			Summary:  sum,
+			Hosts:    sum.Hosts,
+			Security: secPtr,
+		})
+		if err != nil {
+			fatal(err)
+		}
+		if err := export.WriteFile(*outFile, htmlBytes); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("Saved printable HTML report (%d bytes) to %s\n", len(htmlBytes), *outFile)
 
 	case "wol":
 		fs := flag.NewFlagSet("wol", flag.ExitOnError)
@@ -1086,6 +1269,10 @@ Usage:
   probewire-cli diff <old.json> <new.json> [--format table|json|csv] [--all] [--out file]
   probewire-cli topology [--from scan.json] [--profile standard] [--targets "192.168.1.0/24"] [--snmp-switch IP] [--community public] [--format tree|json|dot] [--out file]
   probewire-cli snmp <IP> [--community public] [--timeout 1200] [--interfaces] [--fdb] [--lldp] [--arp] [--format table|json]
+  probewire-cli security [--from scan.json] [--no-upnp] [--format table|json]
+  probewire-cli trace <host|IP> [--hops 20] [--timeout 800] [--format table|json]
+  probewire-cli dns [--domain example.com] [--gateway IP] [--server IP] [--format table|json]
+  probewire-cli report [--from scan.json] [--title "Audit"] [--security=true] [--out report.html]
   probewire-cli conflict <IP> [--samples 5] [--win-events]
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]
