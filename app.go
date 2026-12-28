@@ -187,9 +187,16 @@ func (a *App) restoreActiveProfileSession() {
 	a.snmpCache = nil
 	det := a.activeFP
 	a.mu.Unlock()
+	prof, _ := a.engine.Store.GetProfile(pid)
 	applyFP := det.ID != "" && det.Known && a.activeProfileMatches(det)
-	if settings.PersistResults {
-		if snap, ok := a.engine.Store.LoadSnapshot(pid); ok {
+	// Restore the authoritative BASELINE automatically on startup/switch (unless overwritten by user).
+	// Falls back to last saved snapshot only when no explicit baseline exists yet.
+	if settings.PersistResults || prof.LoadLastOnStartup {
+		snap, ok := a.engine.Store.LoadBaseline(pid)
+		if !ok {
+			snap, ok = a.engine.Store.LoadSnapshot(pid)
+		}
+		if ok {
 			// Apply latest profile annotations (Store first, then matching NetFP) & re-classify types.
 			for i := range snap.Hosts {
 				h := &snap.Hosts[i]
@@ -241,7 +248,22 @@ func (a *App) ListProfiles() []models.NetworkProfile {
 
 // SaveProfile creates or updates a Network Profile.
 func (a *App) SaveProfile(p models.NetworkProfile) (models.NetworkProfile, error) {
-	return a.engine.Store.SaveProfile(p)
+	saved, err := a.engine.Store.SaveProfile(p)
+	if err != nil {
+		return saved, err
+	}
+	// If user just enabled LoadLastOnStartup on the active profile and we already have scan results
+	// loaded in memory, persist them immediately so the next launch shows them right away.
+	if saved.LoadLastOnStartup && saved.ID == a.engine.GetSettings().ActiveProfileID {
+		a.mu.Lock()
+		hasHosts := len(a.lastScan.Hosts) > 0
+		snap := a.lastScan
+		a.mu.Unlock()
+		if hasHosts {
+			_ = a.engine.Store.SaveSnapshot(saved.ID, snap)
+		}
+	}
+	return saved, nil
 }
 
 // DeleteProfile removes a custom Network Profile and its isolated data.
@@ -921,10 +943,130 @@ func (a *App) StopMonitor() {
 	}
 }
 
-// ResetBaseline locks the currently online hosts as the clean reference baseline.
+// ResetBaseline locks the currently online hosts as the clean reference baseline
+// and persists it as the active profile's authoritative Baseline for future runs.
 func (a *App) ResetBaseline() {
 	a.tracker.ResetBaseline()
+	pid := a.engine.GetSettings().ActiveProfileID
+	a.mu.Lock()
+	base := a.lastScan
+	var online []models.Host
+	for _, h := range a.lastScan.Hosts {
+		if !h.Parked && h.MonitorState != "offline" {
+			h.MonitorState = "baseline"
+			h.MissedCount = 0
+			h.LastChange = ""
+			online = append(online, h)
+		}
+	}
+	base.Hosts = online
+	base.FoundHosts = len(online)
+	base.FinishedAt = time.Now()
+	a.mu.Unlock()
+	if len(online) > 0 {
+		_ = a.engine.Store.SaveBaseline(pid, base)
+	}
 	a.emitMonitorStatus()
+}
+
+// GetBaselineMeta returns lightweight metadata for the active profile's saved Baseline.
+func (a *App) GetBaselineMeta() map[string]interface{} {
+	pid := a.engine.GetSettings().ActiveProfileID
+	b, ok := a.engine.Store.LoadBaseline(pid)
+	if !ok {
+		return map[string]interface{}{"exists": false, "hostCount": 0}
+	}
+	cidr := b.CIDR
+	if cidr == "" {
+		cidr = b.Targets
+	}
+	return map[string]interface{}{
+		"exists":     true,
+		"hostCount":  len(b.Hosts),
+		"cidr":       cidr,
+		"finishedAt": b.FinishedAt,
+	}
+}
+
+// SaveNamedSnapshot saves the current loaded scan hosts as a named snapshot without overwriting Baseline.
+func (a *App) SaveNamedSnapshot(name, note string) (models.SavedSnapshot, error) {
+	pid := a.engine.GetSettings().ActiveProfileID
+	a.mu.Lock()
+	cur := a.lastScan
+	cur.Hosts = append([]models.Host(nil), a.lastScan.Hosts...)
+	a.mu.Unlock()
+	if len(cur.Hosts) == 0 {
+		return models.SavedSnapshot{}, fmt.Errorf("no hosts loaded — run a Scan first")
+	}
+	return a.engine.Store.SaveNamedSnapshot(pid, name, note, cur)
+}
+
+// ListNamedSnapshots returns saved on-demand snapshots for the active profile (newest first).
+func (a *App) ListNamedSnapshots() []models.SavedSnapshot {
+	return a.engine.Store.ListNamedSnapshots(a.engine.GetSettings().ActiveProfileID)
+}
+
+// RenameNamedSnapshot renames a saved snapshot for the active profile.
+func (a *App) RenameNamedSnapshot(id, name, note string) error {
+	return a.engine.Store.RenameNamedSnapshot(a.engine.GetSettings().ActiveProfileID, id, name, note)
+}
+
+// DeleteNamedSnapshot removes a saved snapshot for the active profile.
+func (a *App) DeleteNamedSnapshot(id string) error {
+	return a.engine.Store.DeleteNamedSnapshot(a.engine.GetSettings().ActiveProfileID, id)
+}
+
+// CompareNamedSnapshotWithBaseline compares a saved snapshot (or "@current") against the active profile's Baseline.
+func (a *App) CompareNamedSnapshotWithBaseline(snapID string) (diff.Report, error) {
+	pid := a.engine.GetSettings().ActiveProfileID
+	base, ok := a.engine.Store.LoadBaseline(pid)
+	if !ok {
+		return diff.Report{}, fmt.Errorf("no saved Baseline for this profile yet — click Set Baseline first")
+	}
+	baseLabel := "Baseline"
+	if !base.FinishedAt.IsZero() {
+		baseLabel = fmt.Sprintf("Baseline (%s · %d hosts)", base.FinishedAt.Format("2006-01-02 15:04"), len(base.Hosts))
+	}
+	var targetHosts []models.Host
+	targetLabel := ""
+	if snapID == "@current" || strings.TrimSpace(snapID) == "" {
+		a.mu.Lock()
+		targetHosts = append([]models.Host(nil), a.lastScan.Hosts...)
+		a.mu.Unlock()
+		if len(targetHosts) == 0 {
+			return diff.Report{}, fmt.Errorf("no current hosts loaded — run a Scan or pick a saved snapshot")
+		}
+		targetLabel = fmt.Sprintf("Current live scan (%d hosts)", len(targetHosts))
+	} else {
+		sn, found := a.engine.Store.GetNamedSnapshot(pid, snapID)
+		if !found {
+			return diff.Report{}, fmt.Errorf("snapshot not found")
+		}
+		targetHosts = sn.Summary.Hosts
+		targetLabel = fmt.Sprintf("%s (%s · %d hosts)", sn.Name, sn.CreatedAt.Format("2006-01-02 15:04"), len(targetHosts))
+	}
+	return diff.Compare(base.Hosts, targetHosts, baseLabel, targetLabel), nil
+}
+
+// PromoteSnapshotToBaseline overwrites the active profile's Baseline with a saved snapshot.
+func (a *App) PromoteSnapshotToBaseline(snapID string) error {
+	pid := a.engine.GetSettings().ActiveProfileID
+	promoted, err := a.engine.Store.PromoteSnapshotToBaseline(pid, snapID)
+	if err != nil {
+		return err
+	}
+	for i := range promoted.Hosts {
+		a.engine.Store.ApplyAnnotation(&promoted.Hosts[i])
+		promoted.Hosts[i].MonitorState = "baseline"
+		promoted.Hosts[i].MissedCount = 0
+		promoted.Hosts[i].LastChange = ""
+	}
+	a.tracker.Restore(promoted.Hosts, a.tracker.Events())
+	a.mu.Lock()
+	a.lastScan = promoted
+	a.mu.Unlock()
+	a.emitMonitorStatus()
+	return nil
 }
 
 // GetMonitorStatus returns the latest live monitor counters.

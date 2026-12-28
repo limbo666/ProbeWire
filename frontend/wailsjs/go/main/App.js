@@ -50,6 +50,10 @@ export function CompareCurrentWithFile(arg1) {
   return window['go']['main']['App']['CompareCurrentWithFile'](arg1);
 }
 
+export function CompareNamedSnapshotWithBaseline(arg1) {
+  return window['go']['main']['App']['CompareNamedSnapshotWithBaseline'](arg1);
+}
+
 export function CompareSnapshotFiles(arg1, arg2) {
   return window['go']['main']['App']['CompareSnapshotFiles'](arg1, arg2);
 }
@@ -60,6 +64,10 @@ export function DefaultConfig() {
 
 export function DeleteFingerprint(arg1) {
   return window['go']['main']['App']['DeleteFingerprint'](arg1);
+}
+
+export function DeleteNamedSnapshot(arg1) {
+  return window['go']['main']['App']['DeleteNamedSnapshot'](arg1);
 }
 
 export function DeleteProfile(arg1) {
@@ -138,6 +146,10 @@ export function GetAutoStart() {
   return window['go']['main']['App']['GetAutoStart']();
 }
 
+export function GetBaselineMeta() {
+  return window['go']['main']['App']['GetBaselineMeta']();
+}
+
 export function GetCachedSNMP(arg1) {
   return window['go']['main']['App']['GetCachedSNMP'](arg1);
 }
@@ -210,6 +222,10 @@ export function ListFingerprints() {
   return window['go']['main']['App']['ListFingerprints']();
 }
 
+export function ListNamedSnapshots() {
+  return window['go']['main']['App']['ListNamedSnapshots']();
+}
+
 export function ListProfiles() {
   return window['go']['main']['App']['ListProfiles']();
 }
@@ -250,6 +266,10 @@ export function PingHost(arg1, arg2, arg3) {
   return window['go']['main']['App']['PingHost'](arg1, arg2, arg3);
 }
 
+export function PromoteSnapshotToBaseline(arg1) {
+  return window['go']['main']['App']['PromoteSnapshotToBaseline'](arg1);
+}
+
 export function QuerySNMP(arg1, arg2, arg3) {
   return window['go']['main']['App']['QuerySNMP'](arg1, arg2, arg3);
 }
@@ -268,6 +288,10 @@ export function RememberAdapterSelection(arg1, arg2) {
 
 export function RenameFingerprint(arg1, arg2, arg3) {
   return window['go']['main']['App']['RenameFingerprint'](arg1, arg2, arg3);
+}
+
+export function RenameNamedSnapshot(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RenameNamedSnapshot'](arg1, arg2, arg3);
 }
 
 export function RenewDHCP(arg1) {
@@ -304,6 +328,10 @@ export function SaveAnnotation(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
 
 export function SaveCurrentFingerprint(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['main']['App']['SaveCurrentFingerprint'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function SaveNamedSnapshot(arg1, arg2) {
+  return window['go']['main']['App']['SaveNamedSnapshot'](arg1, arg2);
 }
 
 export function SaveProfile(arg1) {

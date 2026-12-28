@@ -338,6 +338,7 @@ function readSettingsFromOptionsUI() {
     defaultProfile: el('setDefaultProfile').value,
     groupByColor: el('setGroupByColor').checked,
     inspectorDisabled: el('setInspectorAuto') ? !el('setInspectorAuto').checked : !!state.settings?.inspectorDisabled,
+    watchOnStartup: !!el('setWatchOnStartup')?.checked,
     scanOnStartup: !!el('setScanOnStartup')?.checked,
     scanOnStartupKnownOnly: el('setScanStartupKnown') ? !!el('setScanStartupKnown').checked : true,
     hiddenCtxItems: readHiddenCtxPrefs(),
@@ -357,6 +358,7 @@ function applySettingsToOptionsUI(s) {
   el('setGroupByColor').checked = !!s.groupByColor;
   if (el('setInspectorAuto')) el('setInspectorAuto').checked = !s.inspectorDisabled;
   syncInspectorToggleBtn();
+  if (el('setWatchOnStartup')) el('setWatchOnStartup').checked = !!s.watchOnStartup;
   if (el('setScanOnStartup')) el('setScanOnStartup').checked = !!s.scanOnStartup;
   if (el('setScanStartupKnown')) el('setScanStartupKnown').checked = s.scanOnStartupKnownOnly !== false;
   syncAutoScanSubOption();
@@ -408,8 +410,12 @@ function renderProfilesUI() {
     return `
       <div class="profile-item ${isAct ? 'active' : ''}">
         <div class="profile-meta">
-          <div class="profile-name">${esc(p.name)} ${isAct ? '<span class="tag tag-ok">ACTIVE</span>' : ''}</div>
+          <div class="profile-name">${esc(p.name)} ${isAct ? '<span class="tag tag-ok">ACTIVE</span>' : ''} ${p.loadLastOnStartup ? '<span class="tag tag-group" title="Loads previous host list immediately on startup/switch">SHOW LAST</span>' : ''} ${p.autoScanOnStartup ? '<span class="tag tag-self" title="Auto-scans immediately on startup/switch">AUTO-SCAN</span>' : ''}</div>
           <div class="profile-sub mono">${esc(meta)}${p.description ? ` — ${esc(p.description)}` : ''}</div>
+          <div class="profile-opts-row">
+            <label class="check-inline"><input type="checkbox" data-pload="${esc(p.id)}" ${p.loadLastOnStartup ? 'checked' : ''} /> Load previous list on startup</label>
+            <label class="check-inline"><input type="checkbox" data-pauto="${esc(p.id)}" ${p.autoScanOnStartup ? 'checked' : ''} /> Auto-scan on startup</label>
+          </div>
         </div>
         <div class="profile-btns">
           ${isAct ? '' : `<button class="btn btn-sm" data-pswitch="${esc(p.id)}">Switch</button>`}
@@ -419,6 +425,20 @@ function renderProfilesUI() {
     `;
   }).join('');
 
+  const updateProfileFlag = async (id, patch) => {
+    const cur = state.profiles.find((x) => x.id === id);
+    if (!cur) return;
+    try {
+      const saved = await getApp()?.SaveProfile({ ...cur, ...patch });
+      if (saved) {
+        state.profiles = await getApp()?.ListProfiles();
+        renderProfilesUI();
+        toast(`Saved startup preference for ${cur.name}`, 2000);
+      }
+    } catch (e) { toast(`${e}`, 3500); }
+  };
+  list.querySelectorAll('[data-pload]').forEach((cb) => cb.addEventListener('change', () => updateProfileFlag(cb.dataset.pload, { loadLastOnStartup: !!cb.checked })));
+  list.querySelectorAll('[data-pauto]').forEach((cb) => cb.addEventListener('change', () => updateProfileFlag(cb.dataset.pauto, { autoScanOnStartup: !!cb.checked })));
   list.querySelectorAll('[data-pswitch]').forEach((b) => b.addEventListener('click', () => handleSwitchProfile(b.dataset.pswitch)));
   list.querySelectorAll('[data-pdel]').forEach((b) => b.addEventListener('click', async () => {
     try {
@@ -453,6 +473,9 @@ async function loadProfilesAndSession() {
   if (p.retries !== undefined && p.retries >= 0) el('optRetries').value = String(p.retries);
   if (p.concurrency) el('optConcurrency').value = String(p.concurrency);
   if (p.monitor) applyMonitorConfigToUI(p.monitor);
+  if (el('newProfLoadLast')) el('newProfLoadLast').checked = !!p.loadLastOnStartup;
+  if (el('newProfAutoScan')) el('newProfAutoScan').checked = !!p.autoScanOnStartup;
+  state.savedBannerDismissed = false;
 
   const session = await app.GetInitialSession();
   state.hosts.clear();
@@ -543,7 +566,7 @@ function applyCtxMenuVisibility(hiddenList, hostObj) {
 }
 
 function syncAutoScanSubOption() {
-  const on = !!el('setScanOnStartup')?.checked;
+  const on = !!(el('setScanOnStartup')?.checked || el('setWatchOnStartup')?.checked);
   const sub = el('setScanStartupKnown');
   const wrap = el('setScanStartupKnownWrap');
   if (sub) sub.disabled = !on;
@@ -555,15 +578,23 @@ function isKnownOrNamedFP(det) {
 }
 
 function maybeAutoScan(det, reasonLabel) {
-  if (!state.settings?.scanOnStartup) return;
-  if (state.settings.scanOnStartupKnownOnly !== false && !isKnownOrNamedFP(det)) return;
+  const activeProf = activeProfileObj();
+  const knownOK = state.settings?.scanOnStartupKnownOnly === false || isKnownOrNamedFP(det);
+  const wantWatch = !!state.settings?.watchOnStartup && knownOK;
+  const siteAuto = !!activeProf?.autoScanOnStartup;
+  const globalAuto = !!state.settings?.scanOnStartup && knownOK;
+  if (!wantWatch && !siteAuto && !globalAuto) return;
   if (!el('targetsInput')?.value.trim()) return;
   setTimeout(() => {
-    if (!state.scanning) {
-      const label = det?.name ? `"${det.name}"` : (det?.cidr || 'network');
-      toast(`${reasonLabel}: auto-scanning ${label}…`, 2500);
-      el('scanBtn')?.click();
+    if (state.scanning || state.monStatus?.active) return;
+    const label = det?.name ? `"${det.name}"` : (activeProf?.name || det?.cidr || 'network');
+    if (wantWatch && reasonLabel === 'Startup') {
+      toast(`${reasonLabel}: auto-starting Watch on ${label}…`, 2800);
+      toggleWatch();
+      return;
     }
+    toast(`${reasonLabel}: auto-scanning ${label}…`, 2500);
+    el('scanBtn')?.click();
   }, 350);
 }
 
@@ -596,7 +627,7 @@ async function init() {
       state.activeFP = det;
       updateStatusFP(det);
     } catch {}
-    if (state.settings.scanOnStartup && el('targetsInput').value.trim()) {
+    if (el('targetsInput').value.trim()) {
       maybeAutoScan(state.activeFP, 'Startup');
     }
   } catch (err) {
@@ -832,6 +863,17 @@ function applyReportModeUI() {
   el('monitorGridPane')?.classList.toggle('is-saved', isSaved);
   el('topoCanvasWrap')?.classList.toggle('is-saved', isSaved);
   el('topoSavedPill')?.classList.toggle('hidden', !isSaved);
+  const srb = el('savedResultsBanner');
+  if (srb) {
+    srb.classList.toggle('hidden', !isSaved || !!state.savedBannerDismissed);
+    if (isSaved && el('savedResultsText')) {
+      const age = formatReportAge(state.reportAt);
+      const profName = activeProfileObj().name;
+      el('savedResultsText').textContent = state.reportAt
+        ? `Showing previous discovery results for "${profName}" from ${age.full} (${age.short}) — NOT live yet.`
+        : `Showing previous discovery results for "${profName}" — NOT live yet.`;
+    }
+  }
 
   if (!isWatching && !state.scanning) {
     const tag = el('monStateTag');
@@ -1304,6 +1346,7 @@ function updateSummary() {
   const dur = state.lastSummary ? (state.lastSummary.durationMs >= 1000 ? `${(state.lastSummary.durationMs / 1000).toFixed(2)}s` : `${state.lastSummary.durationMs}ms`) : '—';
   el('summaryInline').textContent = `${online} online / ${arr.length} total · ${ports} ports · ${dur}`;
   el('exportBtn').disabled = arr.length === 0 || state.scanning;
+  if (el('saveSnapBtn')) el('saveSnapBtn').disabled = arr.length === 0 || state.scanning;
   if (el('tabTopoCount')) el('tabTopoCount').textContent = String(arr.length);
 }
 
@@ -3328,6 +3371,8 @@ function bindEvents() {
       closeHostRuleModal();
       el('closeConfirmModal')?.classList.add('hidden');
       closeParkModal();
+      el('snapSaveModal')?.classList.add('hidden');
+      el('snapCmpModal')?.classList.add('hidden');
       el('columnsPanel')?.classList.add('hidden');
     }
   });
@@ -3398,6 +3443,8 @@ function bindEvents() {
   el('watchIntervalSelect').addEventListener('change', () => { el('monIntervalInput').value = el('watchIntervalSelect').value; });
 
   el('refreshAdaptersBtn').addEventListener('click', loadAdapters);
+  el('savedBannerScanBtn')?.addEventListener('click', () => el('scanBtn')?.click());
+  el('savedBannerDismissBtn')?.addEventListener('click', () => { state.savedBannerDismissed = true; el('savedResultsBanner')?.classList.add('hidden'); });
   el('profileSelect').addEventListener('change', () => applyProfile(el('profileSelect').value));
   el('scanBtn').addEventListener('click', startScan);
   el('watchBtn').addEventListener('click', toggleWatch);
@@ -3461,6 +3508,8 @@ function bindEvents() {
         timeoutMs: sc.timeoutMs,
         retries: sc.retries,
         concurrency: sc.concurrency,
+        loadLastOnStartup: !!el('newProfLoadLast')?.checked,
+        autoScanOnStartup: !!el('newProfAutoScan')?.checked,
         monitor: mc
       });
       el('newProfName').value = '';
@@ -3477,7 +3526,10 @@ function bindEvents() {
         ...cur,
         adapterName: sc.adapterName, targets: sc.targets, exclude: sc.exclude,
         scanProfile: sc.profile, portPreset: sc.portPreset, customPorts: sc.customPorts,
-        timeoutMs: sc.timeoutMs, retries: sc.retries, concurrency: sc.concurrency, monitor: mc
+        timeoutMs: sc.timeoutMs, retries: sc.retries, concurrency: sc.concurrency,
+        loadLastOnStartup: !!el('newProfLoadLast')?.checked,
+        autoScanOnStartup: !!el('newProfAutoScan')?.checked,
+        monitor: mc
       });
       state.profiles = await getApp()?.ListProfiles();
       renderProfilesUI();
@@ -3535,6 +3587,176 @@ function bindEvents() {
     copyText(lines.join('\n'), 'Diagnostic report copied');
   });
   makeDraggable(el('diagWindow'), el('diagDragHandle'));
+
+  // On-demand Snapshots & Snapshot-vs-Baseline Compare Window
+  let snapList = [];
+  let selectedSnapId = '@current';
+  let lastSnapCmpReport = null;
+
+  const openSaveSnapshotModal = () => {
+    if (state.hosts.size === 0) return toast('No hosts loaded — run a Scan first', 2400);
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    el('snapNameInput').value = `Snapshot ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    el('snapNoteInput').value = '';
+    el('snapSaveModal').classList.remove('hidden');
+    el('snapNameInput').focus();
+    el('snapNameInput').select();
+  };
+  const closeSaveSnapshotModal = () => el('snapSaveModal')?.classList.add('hidden');
+
+  const renderSnapCmpTable = () => {
+    const tbody = el('snapCmpTableBody');
+    if (!tbody) return;
+    if (!lastSnapCmpReport) {
+      tbody.innerHTML = '<tr><td colspan="6" class="tag-muted" style="padding:12px;text-align:center">No comparison loaded.</td></tr>';
+      return;
+    }
+    const mode = el('snapCmpFilterSel')?.value || 'changes';
+    const items = (lastSnapCmpReport.items || []).filter((it) => {
+      if (mode === 'all') return true;
+      if (mode === 'changes') return it.status !== 'unchanged';
+      return it.status === mode;
+    });
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="tag-muted" style="padding:12px;text-align:center">No matching differences — snapshot matches Baseline.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items.map((it) => {
+      const badgeCls = it.status === 'added' ? 'state-online' : (it.status === 'removed' ? 'state-offline' : (it.status === 'changed' ? 'state-changed' : 'state-baseline'));
+      return `<tr class="diff-row-${it.status}">
+        <td><span class="state-pill ${badgeCls}">${esc(it.status.toUpperCase())}</span></td>
+        <td class="mono">${esc(it.ip || '—')}</td>
+        <td class="mono">${esc(it.mac || '—')}</td>
+        <td>${esc(it.name || '—')}</td>
+        <td>${esc(it.vendor || '—')}</td>
+        <td class="mono">${esc(it.details || '')}</td>
+      </tr>`;
+    }).join('');
+  };
+
+  const runSelectedSnapCompare = async () => {
+    const isCur = selectedSnapId === '@current';
+    el('snapPromoteBtn').disabled = isCur || !snapList.length;
+    el('snapRenameBtn').disabled = isCur;
+    el('snapDeleteBtn').disabled = isCur;
+    try {
+      const rep = await getApp()?.CompareNamedSnapshotWithBaseline(selectedSnapId);
+      lastSnapCmpReport = rep;
+      el('snapCmpSummary').textContent = `+${rep.addedCount} added · -${rep.removedCount} removed · ~${rep.changedCount} changed · =${rep.unchangedCount} unchanged   (${rep.targetLabel})`;
+      el('snapExportCsvBtn').disabled = false;
+      el('snapExportJsonBtn').disabled = false;
+      renderSnapCmpTable();
+    } catch (e) {
+      lastSnapCmpReport = null;
+      el('snapCmpSummary').textContent = String(e);
+      el('snapExportCsvBtn').disabled = true;
+      el('snapExportJsonBtn').disabled = true;
+      renderSnapCmpTable();
+    }
+  };
+
+  const renderSnapList = () => {
+    const wrap = el('snapListWrap');
+    if (!wrap) return;
+    const rows = [
+      `<button type="button" class="snap-item ${selectedSnapId === '@current' ? 'active' : ''}" data-snap-id="@current">
+        <div class="snap-item-name">Current Live Scan</div>
+        <div class="snap-item-sub mono">${state.hosts.size} host(s)</div>
+      </button>`
+    ];
+    for (const sn of snapList) {
+      const dt = sn.createdAt ? new Date(sn.createdAt).toLocaleString() : '';
+      rows.push(`<button type="button" class="snap-item ${selectedSnapId === sn.id ? 'active' : ''}" data-snap-id="${esc(sn.id)}" title="${esc(sn.note || sn.name)}">
+        <div class="snap-item-name">${esc(sn.name)}</div>
+        <div class="snap-item-sub mono">${sn.hostCount} hosts · ${esc(dt)}</div>
+        ${sn.note ? `<div class="snap-item-sub">${esc(sn.note)}</div>` : ''}
+      </button>`);
+    }
+    wrap.innerHTML = rows.join('');
+    wrap.querySelectorAll('[data-snap-id]').forEach((b) => b.addEventListener('click', () => {
+      selectedSnapId = b.dataset.snapId;
+      renderSnapList();
+      runSelectedSnapCompare();
+    }));
+  };
+
+  const openSnapCmpWindow = async () => {
+    el('snapCmpModal').classList.remove('hidden');
+    const app = getApp();
+    if (!app) return;
+    const meta = await app.GetBaselineMeta();
+    el('snapBaseMeta').textContent = meta?.exists
+      ? `Baseline: ${meta.hostCount} hosts · ${meta.finishedAt ? new Date(meta.finishedAt).toLocaleString() : 'saved'}`
+      : 'No saved Baseline yet — click Set Baseline';
+    snapList = (await app.ListNamedSnapshots()) || [];
+    if (selectedSnapId !== '@current' && !snapList.some((x) => x.id === selectedSnapId)) {
+      selectedSnapId = snapList.length ? snapList[0].id : '@current';
+    }
+    renderSnapList();
+    await runSelectedSnapCompare();
+  };
+
+  el('saveSnapBtn')?.addEventListener('click', openSaveSnapshotModal);
+  el('snapNewInlineBtn')?.addEventListener('click', openSaveSnapshotModal);
+  el('snapSaveCloseBtn')?.addEventListener('click', closeSaveSnapshotModal);
+  el('snapSaveCancelBtn')?.addEventListener('click', closeSaveSnapshotModal);
+  el('snapSaveConfirmBtn')?.addEventListener('click', async () => {
+    const name = el('snapNameInput').value.trim();
+    const note = el('snapNoteInput').value.trim();
+    try {
+      const saved = await getApp()?.SaveNamedSnapshot(name, note);
+      closeSaveSnapshotModal();
+      toast(`Saved snapshot "${saved.name}" (${saved.hostCount} hosts)`, 2600);
+      if (!el('snapCmpModal').classList.contains('hidden')) {
+        selectedSnapId = saved.id;
+        await openSnapCmpWindow();
+      }
+    } catch (e) { toast(`Save failed: ${e}`, 3500); }
+  });
+  el('openSnapCmpBtn')?.addEventListener('click', openSnapCmpWindow);
+  el('snapCmpCloseBtn')?.addEventListener('click', () => el('snapCmpModal').classList.add('hidden'));
+  el('snapCmpFilterSel')?.addEventListener('change', renderSnapCmpTable);
+  el('snapPromoteBtn')?.addEventListener('click', async () => {
+    const sn = snapList.find((x) => x.id === selectedSnapId);
+    if (!sn) return;
+    if (!confirm(`Overwrite this profile's Baseline with "${sn.name}" (${sn.hostCount} hosts)?\n\nThis Baseline will be restored automatically on next startup.`)) return;
+    try {
+      await getApp()?.PromoteSnapshotToBaseline(sn.id);
+      await loadProfilesAndSession();
+      await openSnapCmpWindow();
+      toast(`Baseline overwritten with "${sn.name}"`, 3000);
+    } catch (e) { toast(`Overwrite failed: ${e}`, 3500); }
+  });
+  el('snapRenameBtn')?.addEventListener('click', async () => {
+    const sn = snapList.find((x) => x.id === selectedSnapId);
+    if (!sn) return;
+    const nextName = prompt('Rename snapshot:', sn.name);
+    if (!nextName || !nextName.trim()) return;
+    try {
+      await getApp()?.RenameNamedSnapshot(sn.id, nextName.trim(), sn.note || '');
+      await openSnapCmpWindow();
+      toast('Snapshot renamed', 2000);
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('snapDeleteBtn')?.addEventListener('click', async () => {
+    const sn = snapList.find((x) => x.id === selectedSnapId);
+    if (!sn || !confirm(`Delete snapshot "${sn.name}"?`)) return;
+    try {
+      await getApp()?.DeleteNamedSnapshot(sn.id);
+      selectedSnapId = '@current';
+      await openSnapCmpWindow();
+      toast('Snapshot deleted', 2000);
+    } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('snapExportCsvBtn')?.addEventListener('click', async () => {
+    if (!lastSnapCmpReport) return;
+    try { const p = await getApp()?.ExportDiffCSV(lastSnapCmpReport, el('snapCmpFilterSel')?.value === 'all'); if (p) toast(`Saved CSV: ${p}`); } catch (e) { toast(`${e}`, 3500); }
+  });
+  el('snapExportJsonBtn')?.addEventListener('click', async () => {
+    if (!lastSnapCmpReport) return;
+    try { const p = await getApp()?.ExportDiffJSON(lastSnapCmpReport); if (p) toast(`Saved JSON: ${p}`); } catch (e) { toast(`${e}`, 3500); }
+  });
 
   el('baselineBtn').addEventListener('click', async () => { await getApp()?.ResetBaseline(); toast('Current online hosts locked as baseline'); });
   el('stateHelpBtn').addEventListener('click', () => el('stateLegend').classList.toggle('hidden'));
@@ -3884,6 +4106,7 @@ function bindEvents() {
   });
 
   // Event Actions controls
+  el('setWatchOnStartup')?.addEventListener('change', syncAutoScanSubOption);
   el('setScanOnStartup')?.addEventListener('change', syncAutoScanSubOption);
   el('ctxPrefAllBtn')?.addEventListener('click', () => applyCtxPrefsToUI([]));
   el('ctxPrefMinimalBtn')?.addEventListener('click', () => {

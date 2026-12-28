@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.0-0e639c" alt="Version 1.3.0" />
+  <img src="https://img.shields.io/badge/version-1.3.1-0e639c" alt="Version 1.3.1" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,12 @@
 
 ---
 
-## Key Features (v1.3.0)
+## Key Features (v1.3.1)
+
+- **Authoritative Baseline, On-Demand Snapshots & Startup Controls:**
+  - **`Set Baseline`** persists per-profile Baselines separately so only the Baseline restores automatically on launch (with a clear **`PREVIOUS RESULTS`** amber banner + **`Refresh Scan Now`**).
+  - **`Save Snapshot`** & **`Snapshots…`** open the dedicated **`Snapshots vs. Baseline`** compare window (filter, rename, delete, export CSV/JSON, or explicitly **`Overwrite Baseline…`**).
+  - Per-site **`Load previous list on startup`** & **`Auto-scan on startup`** toggles in **Options → Network Profiles**, plus global **`Auto-start Watch Mode on launch`** (pairs seamlessly with `Start with Windows --tray`).
 
 - **LAN Security & UPnP Port-Forward Audit:** checks discovered hosts for risky open ports (Telnet, FTP, VNC, RDP, cameras/RTSP, HTTP-only admin, conflicts) and queries router **UPnP IGD port forwards** locally (GUI `Tools` + CLI `security`).
 - **Zero-Admin Traceroute & DNS Benchmark:** native Windows `iphlpapi.dll` TTL traceroute (no admin/raw sockets) + side-by-side DNS latency & consistency check across router, custom DNS, `1.1.1.1`, `8.8.8.8`, and `9.9.9.9` (GUI `Tools` + CLI `trace` / `dns`).

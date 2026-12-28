@@ -510,6 +510,7 @@ export namespace models {
 	    minimizeToTray: boolean;
 	    closeAction: string;
 	    scanOnStartup: boolean;
+	    watchOnStartup?: boolean;
 	    scanOnStartupKnownOnly: boolean;
 	    columnOrder?: string[];
 	    hiddenColumns?: string[];
@@ -545,6 +546,7 @@ export namespace models {
 	        this.minimizeToTray = source["minimizeToTray"];
 	        this.closeAction = source["closeAction"];
 	        this.scanOnStartup = source["scanOnStartup"];
+	        this.watchOnStartup = source["watchOnStartup"];
 	        this.scanOnStartupKnownOnly = source["scanOnStartupKnownOnly"];
 	        this.columnOrder = source["columnOrder"];
 	        this.hiddenColumns = source["hiddenColumns"];
@@ -1016,6 +1018,8 @@ export namespace models {
 	    retries?: number;
 	    concurrency?: number;
 	    monitor: MonitorConfig;
+	    loadLastOnStartup?: boolean;
+	    autoScanOnStartup?: boolean;
 	    // Go type: time
 	    lastScanAt?: any;
 	    hostCount?: number;
@@ -1039,6 +1043,8 @@ export namespace models {
 	        this.retries = source["retries"];
 	        this.concurrency = source["concurrency"];
 	        this.monitor = this.convertValues(source["monitor"], MonitorConfig);
+	        this.loadLastOnStartup = source["loadLastOnStartup"];
+	        this.autoScanOnStartup = source["autoScanOnStartup"];
 	        this.lastScanAt = this.convertValues(source["lastScanAt"], null);
 	        this.hostCount = source["hostCount"];
 	    }
@@ -1126,60 +1132,6 @@ export namespace models {
 		}
 	}
 	
-	export class ScanConfig {
-	    profile: string;
-	    cidr: string;
-	    targets: string;
-	    exclude: string;
-	    adapterName: string;
-	    timeoutMs: number;
-	    retries: number;
-	    concurrency: number;
-	    portPreset: string;
-	    customPorts: string;
-	    useArp: boolean;
-	    useIcmp: boolean;
-	    useTcp: boolean;
-	    useNetbios: boolean;
-	    useMdns: boolean;
-	    useSsdp: boolean;
-	    resolveDns: boolean;
-	    grabBanners: boolean;
-	    filterVendor?: string;
-	    filterType?: string;
-	    aliveOnlyArp: boolean;
-	    ports: number[];
-	
-	    static createFrom(source: any = {}) {
-	        return new ScanConfig(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.profile = source["profile"];
-	        this.cidr = source["cidr"];
-	        this.targets = source["targets"];
-	        this.exclude = source["exclude"];
-	        this.adapterName = source["adapterName"];
-	        this.timeoutMs = source["timeoutMs"];
-	        this.retries = source["retries"];
-	        this.concurrency = source["concurrency"];
-	        this.portPreset = source["portPreset"];
-	        this.customPorts = source["customPorts"];
-	        this.useArp = source["useArp"];
-	        this.useIcmp = source["useIcmp"];
-	        this.useTcp = source["useTcp"];
-	        this.useNetbios = source["useNetbios"];
-	        this.useMdns = source["useMdns"];
-	        this.useSsdp = source["useSsdp"];
-	        this.resolveDns = source["resolveDns"];
-	        this.grabBanners = source["grabBanners"];
-	        this.filterVendor = source["filterVendor"];
-	        this.filterType = source["filterType"];
-	        this.aliveOnlyArp = source["aliveOnlyArp"];
-	        this.ports = source["ports"];
-	    }
-	}
 	export class ScanSummary {
 	    targets: string;
 	    cidr: string;
@@ -1234,6 +1186,104 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class SavedSnapshot {
+	    id: string;
+	    name: string;
+	    note?: string;
+	    // Go type: time
+	    createdAt: any;
+	    hostCount: number;
+	    cidr?: string;
+	    summary: ScanSummary;
+	
+	    static createFrom(source: any = {}) {
+	        return new SavedSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.note = source["note"];
+	        this.createdAt = this.convertValues(source["createdAt"], null);
+	        this.hostCount = source["hostCount"];
+	        this.cidr = source["cidr"];
+	        this.summary = this.convertValues(source["summary"], ScanSummary);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ScanConfig {
+	    profile: string;
+	    cidr: string;
+	    targets: string;
+	    exclude: string;
+	    adapterName: string;
+	    timeoutMs: number;
+	    retries: number;
+	    concurrency: number;
+	    portPreset: string;
+	    customPorts: string;
+	    useArp: boolean;
+	    useIcmp: boolean;
+	    useTcp: boolean;
+	    useNetbios: boolean;
+	    useMdns: boolean;
+	    useSsdp: boolean;
+	    resolveDns: boolean;
+	    grabBanners: boolean;
+	    filterVendor?: string;
+	    filterType?: string;
+	    aliveOnlyArp: boolean;
+	    ports: number[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ScanConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profile = source["profile"];
+	        this.cidr = source["cidr"];
+	        this.targets = source["targets"];
+	        this.exclude = source["exclude"];
+	        this.adapterName = source["adapterName"];
+	        this.timeoutMs = source["timeoutMs"];
+	        this.retries = source["retries"];
+	        this.concurrency = source["concurrency"];
+	        this.portPreset = source["portPreset"];
+	        this.customPorts = source["customPorts"];
+	        this.useArp = source["useArp"];
+	        this.useIcmp = source["useIcmp"];
+	        this.useTcp = source["useTcp"];
+	        this.useNetbios = source["useNetbios"];
+	        this.useMdns = source["useMdns"];
+	        this.useSsdp = source["useSsdp"];
+	        this.resolveDns = source["resolveDns"];
+	        this.grabBanners = source["grabBanners"];
+	        this.filterVendor = source["filterVendor"];
+	        this.filterType = source["filterType"];
+	        this.aliveOnlyArp = source["aliveOnlyArp"];
+	        this.ports = source["ports"];
+	    }
+	}
+	
 	
 	export class SubnetInfo {
 	    cidr: string;

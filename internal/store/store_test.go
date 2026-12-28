@@ -251,3 +251,88 @@ func TestParkedAndIPHistoryPersistenceAndCap(t *testing.T) {
 		t.Fatalf("expected Shared preserved and History cleared, got %+v", rec2)
 	}
 }
+
+func TestPerSiteLoadLastOnStartupIndependentOfGlobalPersist(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	// Global PersistResults stays FALSE.
+	if s.GetSettings().PersistResults {
+		t.Fatal("expected global PersistResults false by default")
+	}
+	office, err := s.SaveProfile(models.NetworkProfile{
+		Name:              "Office Site",
+		Targets:           "10.10.0.0/24",
+		LoadLastOnStartup: true,
+		AutoScanOnStartup: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SaveSnapshot(office.ID, models.ScanSummary{
+		CIDR:  "10.10.0.0/24",
+		Hosts: []models.Host{{IP: "10.10.0.1", MAC: "AA:00:00:00:00:01"}},
+	})
+	_ = s.SaveSnapshot(DefaultProfileID, models.ScanSummary{
+		CIDR:  "192.168.1.0/24",
+		Hosts: []models.Host{{IP: "192.168.1.1", MAC: "BB:00:00:00:00:01"}},
+	})
+
+	reloaded := &Store{path: tmp, state: defaultDiskState(true)}
+	reloaded.load()
+
+	if snap, ok := reloaded.LoadSnapshot(office.ID); !ok || len(snap.Hosts) != 1 {
+		t.Fatalf("expected Office saved list restored via per-site LoadLastOnStartup, ok=%v len=%d", ok, len(snap.Hosts))
+	}
+	if _, ok := reloaded.LoadSnapshot(DefaultProfileID); ok {
+		t.Fatal("expected Default profile to stay unpersisted when global PersistResults is false")
+	}
+}
+
+func TestBaselineAndNamedSnapshotsLifecycle(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	baseSum := models.ScanSummary{
+		CIDR:  "192.168.1.0/24",
+		Hosts: []models.Host{{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"}},
+	}
+	if err := s.SaveBaseline(DefaultProfileID, baseSum); err != nil {
+		t.Fatal(err)
+	}
+	// Saving a named snapshot must NOT overwrite Baseline.
+	sn, err := s.SaveNamedSnapshot(DefaultProfileID, "After Upgrade", "Added switch", models.ScanSummary{
+		CIDR: "192.168.1.0/24",
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.2", MAC: "AA:00:00:00:00:02"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded := &Store{path: tmp, state: defaultDiskState(true)}
+	reloaded.load()
+
+	b, ok := reloaded.LoadBaseline(DefaultProfileID)
+	if !ok || len(b.Hosts) != 1 {
+		t.Fatalf("expected original 1-host Baseline untouched by SaveNamedSnapshot, got ok=%v len=%d", ok, len(b.Hosts))
+	}
+	list := reloaded.ListNamedSnapshots(DefaultProfileID)
+	if len(list) != 1 || list[0].Name != "After Upgrade" || list[0].HostCount != 2 {
+		t.Fatalf("unexpected saved snapshots list: %+v", list)
+	}
+
+	// Explicit promotion overwrites Baseline with snapshot.
+	if _, err := reloaded.PromoteSnapshotToBaseline(DefaultProfileID, sn.ID); err != nil {
+		t.Fatal(err)
+	}
+	b2, ok := reloaded.LoadBaseline(DefaultProfileID)
+	if !ok || len(b2.Hosts) != 2 {
+		t.Fatalf("expected Baseline updated to 2 hosts after PromoteSnapshotToBaseline, got ok=%v len=%d", ok, len(b2.Hosts))
+	}
+}

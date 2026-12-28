@@ -36,11 +36,15 @@ export function ClearUnkeptFingerprints():Promise<number>;
 
 export function CompareCurrentWithFile(arg1:string):Promise<diff.Report>;
 
+export function CompareNamedSnapshotWithBaseline(arg1:string):Promise<diff.Report>;
+
 export function CompareSnapshotFiles(arg1:string,arg2:string):Promise<diff.Report>;
 
 export function DefaultConfig():Promise<models.ScanConfig>;
 
 export function DeleteFingerprint(arg1:string):Promise<void>;
+
+export function DeleteNamedSnapshot(arg1:string):Promise<void>;
 
 export function DeleteProfile(arg1:string):Promise<void>;
 
@@ -80,6 +84,8 @@ export function GetAppInfo():Promise<Record<string, any>>;
 
 export function GetAutoStart():Promise<boolean>;
 
+export function GetBaselineMeta():Promise<Record<string, any>>;
+
 export function GetCachedSNMP(arg1:string):Promise<snmp.Info|boolean>;
 
 export function GetDataPath():Promise<string>;
@@ -116,6 +122,8 @@ export function ListAdapters():Promise<Array<models.AdapterInfo>>;
 
 export function ListFingerprints():Promise<Array<netfp.Record>>;
 
+export function ListNamedSnapshots():Promise<Array<models.SavedSnapshot>>;
+
 export function ListProfiles():Promise<Array<models.NetworkProfile>>;
 
 export function LookupMAC(arg1:string):Promise<Record<string, any>>;
@@ -136,6 +144,8 @@ export function PickSnapshotFile(arg1:string):Promise<string>;
 
 export function PingHost(arg1:string,arg2:number,arg3:number):Promise<models.PingResult>;
 
+export function PromoteSnapshotToBaseline(arg1:string):Promise<void>;
+
 export function QuerySNMP(arg1:string,arg2:string,arg3:boolean):Promise<snmp.Info>;
 
 export function QuitApp():Promise<void>;
@@ -145,6 +155,8 @@ export function RefreshHost(arg1:string):Promise<models.Host>;
 export function RememberAdapterSelection(arg1:string,arg2:string):Promise<void>;
 
 export function RenameFingerprint(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function RenameNamedSnapshot(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RenewDHCP(arg1:string):Promise<string>;
 
@@ -163,6 +175,8 @@ export function RunTraceroute(arg1:string,arg2:number):Promise<netdiag.TraceResu
 export function SaveAnnotation(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:string):Promise<Record<string, any>>;
 
 export function SaveCurrentFingerprint(arg1:string,arg2:string,arg3:string,arg4:boolean,arg5:Array<netfp.CustomCommand>):Promise<netfp.Record>;
+
+export function SaveNamedSnapshot(arg1:string,arg2:string):Promise<models.SavedSnapshot>;
 
 export function SaveProfile(arg1:models.NetworkProfile):Promise<models.NetworkProfile>;
 

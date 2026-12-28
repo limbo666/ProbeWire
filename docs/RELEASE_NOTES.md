@@ -1,21 +1,22 @@
-# ProbeWire v1.3.0 — Security Audit, Traceroute / DNS Benchmark & Printable HTML Report
+# ProbeWire v1.3.1 — Baselines, Named Snapshots & Startup Automation
 
-Extract `probewire-v1.3.0-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required.
+Extract `probewire-v1.3.1-windows-amd64.zip` to any folder and run **`probewire.exe`** (GUI) or **`probewire-cli.exe`** (CLI). No installer, no Npcap, and no administrator privileges are required.
 
 ---
 
-## What's New in v1.3.0
+## What's New in v1.3.1
 
-### 1. LAN Security & UPnP Port-Forward Audit (`Tools` & CLI `security`)
-- **UPnP IGD Port-Forward Discovery:** pure-Go SSDP `M-SEARCH` + SOAP query enumerates active router port forwards (`GetExternalIPAddress`, `GetGenericPortMappingEntry`) with zero admin privileges.
-- **Local Hygiene Score (`0–100`):** flags Telnet (`23`), FTP (`21`), VNC (`5900`/`5901`), RDP (`3389`), exposed camera/DVR streams (`554`, `34567`, `37777`), HTTP-only admin UIs, duplicate MACs, and active IP conflicts (skips `TEMP` parked hosts).
+### 1. Authoritative Baseline vs. On-Demand Named Snapshots
+- **`Set Baseline`** persists the active profile's Baseline separately (`baselines`), and **only the Baseline is restored automatically on next launch** (falling back to last snapshot only if no explicit Baseline exists yet).
+- **`Save Snapshot`** (right beside `Set Baseline`) saves up to 30 named on-demand snapshots per profile without touching your Baseline.
+- **`Snapshots…`** opens the dedicated **`Snapshots vs. Baseline`** comparison window: compare any saved snapshot (or *Current Live Scan*) against the active Baseline, filter diffs, rename/delete snapshots, export CSV/JSON, or explicitly **`Overwrite Baseline…`**.
 
-### 2. Zero-Admin Traceroute & DNS Benchmark (`Tools` & CLI `trace` / `dns`)
-- **Traceroute:** native Windows `iphlpapi.dll` `IcmpSendEcho` with incrementing TTL (`1–40`), reverse DNS, and LAN/WAN hop tagging — zero raw sockets, zero admin, zero console popups.
-- **DNS Benchmark:** compares A-record latency and answer consistency across your router/gateway, optional custom DNS, Cloudflare (`1.1.1.1`), Google (`8.8.8.8`), and Quad9 (`9.9.9.9`).
+### 2. Per-Site Startup Restore, Auto-Scan & Previous Results Banner
+- Every Network Profile now has independent **`Load previous list on startup`** and **`Auto-scan on startup`** toggles inside **Options → Network Profiles** (and when creating a profile), working even when global *Save Scan Results* is off.
+- When showing restored data, a clear amber **`PREVIOUS RESULTS`** banner appears below the operations strip showing the profile name, saved timestamp, age, and a **`Refresh Scan Now`** button.
 
-### 3. Standalone Printable HTML Audit Report (`Export ▾`, `Tools` & CLI `report`)
-- Generates a single-file, XSS-escaped, print-ready (`@media print`) HTML report with KPI summary cards, multi-subnet breakdown, LAN Security & UPnP findings, full Hosts table, and recent Events.
+### 3. Auto-Start Watch Mode on Launch
+- New **`Auto-start Watch Mode on launch`** checkbox in **Options → General → Startup** uses your previously saved interval, scan depth, targets, grace cycles, and Event Actions — pairs seamlessly with **Start with Windows (`--tray`)** and honors *Only auto-scan / auto-watch saved or named networks*.
 
 ---
 
@@ -23,6 +24,6 @@ Extract `probewire-v1.3.0-windows-amd64.zip` to any folder and run **`probewire.
 
 - **Verify archive checksum (PowerShell):**
   ```powershell
-  Get-FileHash .\probewire-v1.3.0-windows-amd64.zip -Algorithm SHA256
+  Get-FileHash .\probewire-v1.3.1-windows-amd64.zip -Algorithm SHA256
   ```
 - **Full Guide:** see `docs/USER_GUIDE.md` inside the ZIP or in the repository.

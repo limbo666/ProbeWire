@@ -146,9 +146,11 @@ type NetworkProfile struct {
 	TimeoutMs   int           `json:"timeoutMs,omitempty"`
 	Retries     int           `json:"retries,omitempty"`
 	Concurrency int           `json:"concurrency,omitempty"`
-	Monitor     MonitorConfig `json:"monitor"`
-	LastScanAt  time.Time     `json:"lastScanAt,omitempty"`
-	HostCount   int           `json:"hostCount,omitempty"`
+	Monitor           MonitorConfig `json:"monitor"`
+	LoadLastOnStartup bool          `json:"loadLastOnStartup,omitempty"` // Per-site: save & show previous host list immediately on startup/switch
+	AutoScanOnStartup bool          `json:"autoScanOnStartup,omitempty"` // Per-site: immediately scan on startup/switch to refresh states
+	LastScanAt        time.Time     `json:"lastScanAt,omitempty"`
+	HostCount         int           `json:"hostCount,omitempty"`
 }
 
 // ScanConfig configures a two-phase LAN discovery sweep.
@@ -283,6 +285,18 @@ type ScanSummary struct {
 	Hosts         []Host    `json:"hosts"`
 }
 
+// SavedSnapshot is an on-demand named scan snapshot stored per Network Profile
+// for targeted comparison against the profile's authoritative Baseline.
+type SavedSnapshot struct {
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	Note      string      `json:"note,omitempty"`
+	CreatedAt time.Time   `json:"createdAt"`
+	HostCount int         `json:"hostCount"`
+	CIDR      string      `json:"cidr,omitempty"`
+	Summary   ScanSummary `json:"summary"`
+}
+
 // WindowBounds stores position, size, and maximize state for multi-monitor restoration.
 type WindowBounds struct {
 	X         int  `json:"x"`
@@ -312,6 +326,7 @@ type AppSettings struct {
 	MinimizeToTray         bool          `json:"minimizeToTray"`          // Legacy alias synced with CloseAction == "tray"
 	CloseAction            string        `json:"closeAction"`             // "" (ask) | "tray" | "exit"
 	ScanOnStartup          bool          `json:"scanOnStartup"`           // Automatically run a LAN scan when ProbeWire starts
+	WatchOnStartup         bool          `json:"watchOnStartup,omitempty"` // Automatically start continuous Watch Mode on launch (with saved settings)
 	ScanOnStartupKnownOnly bool          `json:"scanOnStartupKnownOnly"`  // Only auto-scan when matched to a saved/kept network fingerprint
 	ColumnOrder            []string      `json:"columnOrder,omitempty"`   // Custom Monitor table column order
 	HiddenColumns          []string      `json:"hiddenColumns,omitempty"` // Hidden Monitor table column IDs

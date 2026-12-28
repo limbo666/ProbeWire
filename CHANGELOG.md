@@ -2,6 +2,18 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.3.1] - 2026-12-28
+### Added & Fixed
+- **Per-Site Startup Restore & Auto-Scan + Clear Previous Results Banner:**
+  - Each Network Profile now has independent **`Load previous list on startup`** (`loadLastOnStartup`) and **`Auto-scan on startup`** (`autoScanOnStartup`) toggles right inside **Options → Network Profiles** (and when creating a profile), working even when global *Save Scan Results* is off.
+  - When showing a restored snapshot, a prominent amber **`PREVIOUS RESULTS`** banner appears right below the operations strip showing the profile name, saved timestamp, age, and a one-click **`Refresh Scan Now`** button (disappears automatically during scans and live results).
+- **On-Demand Named Snapshots & Snapshot vs. Baseline Compare Window:**
+  - Added **`Save Snapshot`** and **`Snapshots…`** right next to **`Set Baseline`** in the Monitor toolbar.
+  - **Authoritative Baseline persistence:** `Set Baseline` persists the profile's Baseline separately (`baselines`), and **only the Baseline is restored automatically on the next run** (falling back to last snapshot only if no explicit Baseline exists yet). On-demand snapshots never overwrite the Baseline until the user clicks **`Overwrite Baseline…`**.
+  - Dedicated **`Snapshots vs. Baseline`** window compares any saved snapshot (or *Current Live Scan*) against the active Baseline with filterable diffs, Rename/Delete, CSV/JSON export, and **`Overwrite Baseline…`** promotion.
+- **Auto-Start Watch Mode on Launch (`Options → General → Startup`):**
+  - Added **`Auto-start Watch Mode on launch`** (`watchOnStartup`) using the user's saved interval, scan depth, targets, and Event Actions — pairs seamlessly with **Start with Windows (`--tray`)** and honors *Only saved or named networks*. Also fixed cold-launch triggering for per-site `autoScanOnStartup`.
+
 ## [1.3.0] - 2026-12-28
 ### Added
 - **LAN Security & UPnP Port-Forward Audit (`internal/security`, `Tools`, CLI `security`):**

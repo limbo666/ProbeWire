@@ -21,6 +21,8 @@ type diskState struct {
 	ProfileAnnotations map[string]map[string]models.HostAnnotation `json:"profileAnnotations,omitempty"`
 	ProfileIPHistory   map[string]map[string]models.IPRecord       `json:"profileIpHistory,omitempty"`
 	Snapshots          map[string]models.ScanSummary               `json:"snapshots,omitempty"`
+	Baselines          map[string]models.ScanSummary               `json:"baselines,omitempty"`
+	ProfileSnapshots   map[string][]models.SavedSnapshot           `json:"profileSnapshots,omitempty"`
 	Events             map[string][]models.ChangeEvent             `json:"events,omitempty"`
 }
 
@@ -63,6 +65,8 @@ func defaultDiskState(portable bool) diskState {
 		ProfileAnnotations: map[string]map[string]models.HostAnnotation{DefaultProfileID: {}},
 		ProfileIPHistory:   map[string]map[string]models.IPRecord{DefaultProfileID: {}},
 		Snapshots:          make(map[string]models.ScanSummary),
+		Baselines:          make(map[string]models.ScanSummary),
+		ProfileSnapshots:   make(map[string][]models.SavedSnapshot),
 		Events:             make(map[string][]models.ChangeEvent),
 	}
 }
@@ -159,6 +163,12 @@ func (s *Store) normalizeState(st *diskState) {
 	}
 	if st.Snapshots == nil {
 		st.Snapshots = make(map[string]models.ScanSummary)
+	}
+	if st.Baselines == nil {
+		st.Baselines = make(map[string]models.ScanSummary)
+	}
+	if st.ProfileSnapshots == nil {
+		st.ProfileSnapshots = make(map[string][]models.SavedSnapshot)
 	}
 	if st.Events == nil {
 		st.Events = make(map[string][]models.ChangeEvent)
@@ -290,6 +300,8 @@ func (s *Store) DeleteProfile(id string) error {
 	delete(s.state.ProfileAnnotations, id)
 	delete(s.state.ProfileIPHistory, id)
 	delete(s.state.Snapshots, id)
+	delete(s.state.Baselines, id)
+	delete(s.state.ProfileSnapshots, id)
 	delete(s.state.Events, id)
 	if s.state.Settings.ActiveProfileID == id {
 		s.state.Settings.ActiveProfileID = DefaultProfileID
@@ -635,6 +647,18 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 	}
 }
 
+func (s *Store) profilePersistsSnapshotLocked(profileID string) bool {
+	if s.state.Settings.PersistResults {
+		return true
+	}
+	for _, p := range s.state.Profiles {
+		if p.ID == profileID && p.LoadLastOnStartup {
+			return true
+		}
+	}
+	return false
+}
+
 // Optional cross-run snapshot & event persistence
 func (s *Store) SaveSnapshot(profileID string, summary models.ScanSummary) error {
 	s.mu.Lock()
@@ -650,7 +674,7 @@ func (s *Store) SaveSnapshot(profileID string, summary models.ScanSummary) error
 			break
 		}
 	}
-	if s.state.Settings.PersistResults {
+	if s.profilePersistsSnapshotLocked(profileID) {
 		s.state.Snapshots[profileID] = summary
 	}
 	return s.saveLocked()
@@ -659,11 +683,11 @@ func (s *Store) SaveSnapshot(profileID string, summary models.ScanSummary) error
 func (s *Store) LoadSnapshot(profileID string) (models.ScanSummary, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if !s.state.Settings.PersistResults {
-		return models.ScanSummary{}, false
-	}
 	if profileID == "" {
 		profileID = s.activeProfileLocked()
+	}
+	if !s.profilePersistsSnapshotLocked(profileID) {
+		return models.ScanSummary{}, false
 	}
 	snap, ok := s.state.Snapshots[profileID]
 	if !ok || len(snap.Hosts) == 0 {
@@ -699,6 +723,186 @@ func (s *Store) LoadEvents(profileID string) []models.ChangeEvent {
 	out := make([]models.ChangeEvent, len(s.state.Events[profileID]))
 	copy(out, s.state.Events[profileID])
 	return out
+}
+
+// SaveBaseline stores the authoritative per-profile Baseline (only changed by Set Baseline
+// or explicit Snapshot -> Baseline promotion). Always persisted to disk.
+func (s *Store) SaveBaseline(profileID string, summary models.ScanSummary) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	if s.state.Baselines == nil {
+		s.state.Baselines = make(map[string]models.ScanSummary)
+	}
+	cp := summary
+	cp.Hosts = append([]models.Host(nil), summary.Hosts...)
+	if cp.FinishedAt.IsZero() {
+		cp.FinishedAt = time.Now()
+	}
+	cp.FoundHosts = len(cp.Hosts)
+	s.state.Baselines[profileID] = cp
+	return s.saveLocked()
+}
+
+// LoadBaseline returns the authoritative per-profile Baseline (deep-copied Hosts slice).
+func (s *Store) LoadBaseline(profileID string) (models.ScanSummary, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	b, ok := s.state.Baselines[profileID]
+	if !ok || len(b.Hosts) == 0 {
+		return models.ScanSummary{}, false
+	}
+	b.Hosts = append([]models.Host(nil), b.Hosts...)
+	return b, true
+}
+
+// SaveNamedSnapshot stores an on-demand named snapshot for targeted comparison against Baseline
+// without modifying the profile's Baseline. Keeps up to 30 newest snapshots per profile.
+func (s *Store) SaveNamedSnapshot(profileID, name, note string, summary models.ScanSummary) (models.SavedSnapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	if len(summary.Hosts) == 0 {
+		return models.SavedSnapshot{}, fmt.Errorf("no hosts to save in snapshot")
+	}
+	now := time.Now()
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "Snapshot " + now.Format("2006-01-02 15:04")
+	}
+	baseID := fmt.Sprintf("snap-%d", now.UnixNano())
+	if s.state.ProfileSnapshots == nil {
+		s.state.ProfileSnapshots = make(map[string][]models.SavedSnapshot)
+	}
+	cp := summary
+	cp.Hosts = append([]models.Host(nil), summary.Hosts...)
+	cp.FoundHosts = len(cp.Hosts)
+	if cp.FinishedAt.IsZero() {
+		cp.FinishedAt = now
+	}
+	cidr := cp.CIDR
+	if cidr == "" {
+		cidr = cp.Targets
+	}
+	rec := models.SavedSnapshot{
+		ID:        baseID,
+		Name:      name,
+		Note:      strings.TrimSpace(note),
+		CreatedAt: now,
+		HostCount: len(cp.Hosts),
+		CIDR:      cidr,
+		Summary:   cp,
+	}
+	list := append([]models.SavedSnapshot{rec}, s.state.ProfileSnapshots[profileID]...)
+	if len(list) > 30 {
+		list = list[:30]
+	}
+	s.state.ProfileSnapshots[profileID] = list
+	if err := s.saveLocked(); err != nil {
+		return models.SavedSnapshot{}, err
+	}
+	return rec, nil
+}
+
+// ListNamedSnapshots returns saved snapshots for profileID (newest first).
+func (s *Store) ListNamedSnapshots(profileID string) []models.SavedSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	src := s.state.ProfileSnapshots[profileID]
+	out := make([]models.SavedSnapshot, len(src))
+	for i, sn := range src {
+		sn.Summary.Hosts = append([]models.Host(nil), sn.Summary.Hosts...)
+		out[i] = sn
+	}
+	return out
+}
+
+// GetNamedSnapshot fetches one saved snapshot by ID for profileID.
+func (s *Store) GetNamedSnapshot(profileID, snapID string) (models.SavedSnapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	for _, sn := range s.state.ProfileSnapshots[profileID] {
+		if sn.ID == snapID {
+			sn.Summary.Hosts = append([]models.Host(nil), sn.Summary.Hosts...)
+			return sn, true
+		}
+	}
+	return models.SavedSnapshot{}, false
+}
+
+// RenameNamedSnapshot updates the name and note of a saved snapshot.
+func (s *Store) RenameNamedSnapshot(profileID, snapID, name, note string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("snapshot name is required")
+	}
+	list := s.state.ProfileSnapshots[profileID]
+	for i := range list {
+		if list[i].ID == snapID {
+			list[i].Name = name
+			list[i].Note = strings.TrimSpace(note)
+			return s.saveLocked()
+		}
+	}
+	return fmt.Errorf("snapshot not found")
+}
+
+// DeleteNamedSnapshot deletes a saved snapshot by ID.
+func (s *Store) DeleteNamedSnapshot(profileID, snapID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	src := s.state.ProfileSnapshots[profileID]
+	next := make([]models.SavedSnapshot, 0, len(src))
+	for _, sn := range src {
+		if sn.ID != snapID {
+			next = append(next, sn)
+		}
+	}
+	s.state.ProfileSnapshots[profileID] = next
+	return s.saveLocked()
+}
+
+// PromoteSnapshotToBaseline overwrites the profile's authoritative Baseline with a saved snapshot.
+func (s *Store) PromoteSnapshotToBaseline(profileID, snapID string) (models.ScanSummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	for _, sn := range s.state.ProfileSnapshots[profileID] {
+		if sn.ID == snapID {
+			cp := sn.Summary
+			cp.Hosts = append([]models.Host(nil), sn.Summary.Hosts...)
+			cp.FoundHosts = len(cp.Hosts)
+			if s.state.Baselines == nil {
+				s.state.Baselines = make(map[string]models.ScanSummary)
+			}
+			s.state.Baselines[profileID] = cp
+			return cp, s.saveLocked()
+		}
+	}
+	return models.ScanSummary{}, fmt.Errorf("snapshot not found")
 }
 
 func (s *Store) ClearSavedResults() error {

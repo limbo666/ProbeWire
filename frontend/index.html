@@ -67,7 +67,7 @@
         <div class="header-brand-right" title="ProbeWire — Fast LAN &amp; WLAN Discovery Utility">
           <img id="brandLogoImg" src="./logo-mark.png" alt="ProbeWire" class="brand-logo-img" />
           <span class="app-title">ProbeWire</span>
-          <span id="versionLabel" class="app-ver">1.3.0</span>
+          <span id="versionLabel" class="app-ver">1.3.1</span>
         </div>
         <button class="tab tab-about" data-tab="about" title="About ProbeWire: creator, version, GitHub repository, and Apache License 2.0">
           <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -209,8 +209,10 @@
           <button type="button" class="help-q" data-help="color-group" aria-label="Help: Color Grouping and Type Overrides">?</button>
         </div>
 
-        <div class="fb-group" title="Change tracking reference">
-          <button id="baselineBtn" class="btn btn-sm" title="Lock currently online hosts as the reference baseline">Set Baseline</button>
+        <div class="fb-group" title="Baseline &amp; on-demand snapshot comparison">
+          <button id="baselineBtn" class="btn btn-sm" title="Lock currently online hosts as the authoritative Baseline (restored automatically on next launch)">Set Baseline</button>
+          <button id="saveSnapBtn" type="button" class="btn btn-sm" disabled title="Save current host list as a named snapshot (does NOT overwrite Baseline)">Save Snapshot</button>
+          <button id="openSnapCmpBtn" type="button" class="btn btn-sm" title="Open Snapshot vs. Baseline comparison window (compare, manage, or overwrite Baseline)">Snapshots…</button>
           <button id="stateHelpBtn" class="btn btn-icon btn-sm" title="Explain monitor states">?</button>
         </div>
 
@@ -259,6 +261,16 @@
 
         <div class="ops-track">
           <div id="scanTrackFill" class="ops-track-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Clear Saved / Previous Results Banner (hidden during live scans & fresh results) -->
+      <div id="savedResultsBanner" class="saved-results-banner hidden" role="status">
+        <span class="srb-tag">PREVIOUS RESULTS</span>
+        <span id="savedResultsText" class="srb-text">Showing saved host list from a previous scan — not live yet.</span>
+        <div class="srb-actions">
+          <button id="savedBannerScanBtn" type="button" class="btn btn-sm btn-primary">Refresh Scan Now</button>
+          <button id="savedBannerDismissBtn" type="button" class="btn btn-icon btn-sm" title="Hide banner">×</button>
         </div>
       </div>
 
@@ -740,14 +752,14 @@
             <div>
               <h2 class="about-title">ProbeWire</h2>
               <div class="about-sub">LAN &amp; WLAN Discovery Utility</div>
-              <div id="aboutVersionPill" class="about-ver mono">v1.3.0</div>
+              <div id="aboutVersionPill" class="about-ver mono">v1.3.1</div>
             </div>
           </div>
 
           <table class="kv-table about-kv">
             <tr><th>Creator</th><td id="aboutCreator">Nikos Georgousis</td></tr>
             <tr><th>Brand / Project</th><td id="aboutStudio">Hand Water Pump</td></tr>
-            <tr><th>Version</th><td id="aboutVersion" class="mono">1.3.0</td></tr>
+            <tr><th>Version</th><td id="aboutVersion" class="mono">1.3.1</td></tr>
             <tr><th>GitHub</th><td><button id="aboutGithubLink" class="port-link mono">https://github.com/limbo666/ProbeWire</button></td></tr>
             <tr><th>License</th><td><button id="aboutLicenseLink" class="port-link">Apache License 2.0</button></td></tr>
             <tr><th>OUI Database</th><td id="aboutOui" class="mono">—</td></tr>
@@ -782,7 +794,7 @@
         <span>|</span>
         <span id="statusOui">OUI: —</span>
         <span>|</span>
-        <span id="statusVer">v1.3.0</span>
+        <span id="statusVer">v1.3.1</span>
       </div>
     </footer>
   </div>
@@ -910,6 +922,78 @@
       <div class="note-modal-foot">
         <button id="parkCancelBtn" type="button" class="btn">Cancel</button>
         <button id="parkSaveBtn" type="button" class="btn btn-primary">Mark as TEMP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save On-Demand Named Snapshot Modal -->
+  <div id="snapSaveModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Save named snapshot">
+    <div class="note-modal" style="width:min(420px,100%)">
+      <div class="note-modal-head">
+        <strong>Save On-Demand Snapshot</strong>
+        <button id="snapSaveCloseBtn" type="button" class="btn btn-icon btn-sm" title="Cancel (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <div class="form-row">
+          <label for="snapNameInput">Snapshot Name</label>
+          <input id="snapNameInput" type="text" placeholder="e.g. Before switch upgrade" />
+        </div>
+        <div class="form-row">
+          <label for="snapNoteInput">Optional Note</label>
+          <input id="snapNoteInput" type="text" placeholder="e.g. Added 2 APs on 2nd floor" />
+        </div>
+        <div class="tag-muted" style="font-size:11px">Saved separately for this profile — does <strong>not</strong> overwrite your Baseline unless you promote it inside <strong>Snapshots…</strong>.</div>
+      </div>
+      <div class="note-modal-foot">
+        <button id="snapSaveCancelBtn" type="button" class="btn">Cancel</button>
+        <button id="snapSaveConfirmBtn" type="button" class="btn btn-primary">Save Snapshot</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Snapshot vs. Baseline Comparison Window -->
+  <div id="snapCmpModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Snapshot vs. Baseline Comparison">
+    <div class="snap-cmp-window">
+      <div class="note-modal-head">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <strong>Snapshots vs. Baseline</strong>
+          <span id="snapBaseMeta" class="mono tag-muted" style="font-size:11px">Baseline: —</span>
+        </div>
+        <button id="snapCmpCloseBtn" type="button" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+      </div>
+      <div class="snap-cmp-body">
+        <aside class="snap-cmp-list-pane">
+          <div class="snap-list-head">
+            <span>Saved Snapshots</span>
+            <button id="snapNewInlineBtn" type="button" class="link-mini" title="Save current scan as snapshot">+ Save</button>
+          </div>
+          <div id="snapListWrap" class="snap-list-wrap"></div>
+        </aside>
+        <section class="snap-cmp-diff-pane">
+          <div class="snap-cmp-toolbar">
+            <select id="snapCmpFilterSel" style="height:24px">
+              <option value="changes">Changes only</option>
+              <option value="added">Added only</option>
+              <option value="removed">Removed only</option>
+              <option value="changed">Changed only</option>
+              <option value="all">Include unchanged</option>
+            </select>
+            <button id="snapPromoteBtn" type="button" class="btn btn-sm btn-primary" disabled title="Replace this profile's authoritative Baseline with the selected snapshot">Overwrite Baseline…</button>
+            <button id="snapRenameBtn" type="button" class="btn btn-sm" disabled>Rename</button>
+            <button id="snapDeleteBtn" type="button" class="btn btn-sm" disabled>Delete</button>
+            <button id="snapExportCsvBtn" type="button" class="btn btn-sm" disabled>CSV</button>
+            <button id="snapExportJsonBtn" type="button" class="btn btn-sm" disabled>JSON</button>
+          </div>
+          <div id="snapCmpSummary" class="snap-cmp-summary mono">Select a snapshot on the left to compare against Baseline.</div>
+          <div class="snap-cmp-table-wrap">
+            <table class="data-grid">
+              <thead>
+                <tr><th>Status</th><th>IP Address</th><th>MAC Address</th><th>Name</th><th>Vendor</th><th>Details</th></tr>
+              </thead>
+              <tbody id="snapCmpTableBody"></tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   </div>
@@ -1079,12 +1163,16 @@
             <fieldset class="group-box" style="margin-top:10px">
               <legend>Automatic Scanning</legend>
               <label class="check-row">
+                <input id="setWatchOnStartup" type="checkbox" />
+                <span>Auto-start <strong>Watch Mode</strong> on launch <span class="check-hint">(uses your saved interval, depth, targets &amp; Event Actions; ideal with Start with Windows)</span></span>
+              </label>
+              <label class="check-row">
                 <input id="setScanOnStartup" type="checkbox" />
                 <span>Scan automatically when ProbeWire starts or switches networks</span>
               </label>
               <label class="check-row check-sub" id="setScanStartupKnownWrap">
                 <input id="setScanStartupKnown" type="checkbox" checked />
-                <span>Only scan saved or named networks <span class="check-hint">(skips unknown Wi-Fi like cafes or hotels)</span></span>
+                <span>Only auto-scan / auto-watch saved or named networks <span class="check-hint">(skips unknown Wi-Fi like cafes or hotels)</span></span>
               </label>
             </fieldset>
 
@@ -1365,6 +1453,10 @@
                 <div class="form-row"><label for="newProfTargets">Target CIDR / Range</label><input id="newProfTargets" type="text" placeholder="192.168.1.0/24" spellcheck="false" /></div>
               </div>
               <div class="form-row"><label for="newProfDesc">Description (optional)</label><input id="newProfDesc" type="text" placeholder="Site notes" /></div>
+              <div class="check-grid" style="margin:6px 0">
+                <label class="check-row"><input id="newProfLoadLast" type="checkbox" checked /> Show previous host list immediately on startup / switch <span class="check-hint">(clearly marked as saved)</span></label>
+                <label class="check-row"><input id="newProfAutoScan" type="checkbox" /> Immediately auto-scan on startup / switch to update host states</label>
+              </div>
               <div class="form-actions">
                 <button id="createProfileBtn" class="btn btn-primary">Create &amp; Switch</button>
                 <button id="updateActiveProfileBtn" class="btn">Update Active Profile</button>

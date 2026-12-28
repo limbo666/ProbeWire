@@ -153,6 +153,13 @@ Use **Host Diagnostic** to reliability-test any specific device — **including 
 
 ## Network Profiles & Cross-Run Persistence
 
+- **Per-site startup toggles** inside **Options → Network Profiles**:
+  - **`Load previous list on startup`:** saves & displays that site's previous list immediately on launch/switch (even when global *Save Scan Results* is off), clearly flagged with the amber **`PREVIOUS RESULTS`** banner and **`Refresh Scan Now`** button.
+  - **`Auto-scan on startup`:** immediately launches a fresh scan on startup/switch for that site.
+- **Authoritative Baseline & Named Snapshots (`Set Baseline` / `Save Snapshot` / `Snapshots…`):**
+  - Only the **Baseline** is restored automatically on the next run; on-demand named snapshots never overwrite it unless you explicitly click **`Overwrite Baseline…`** in **`Snapshots vs. Baseline`**.
+- **Auto-start Watch Mode on launch** (**Options → General → Startup**): resumes continuous Watch Mode with your saved interval, depth, targets, and Event Actions (pairs cleanly with **Start with Windows `--tray`**).
+
 ProbeWire separates **one-off ad-hoc scans** from **saved site profiles** and **portable network fingerprints**:
 
 - **Default (Ad-hoc):** clean default profile for quickly scanning any network you connect to.
