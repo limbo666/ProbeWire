@@ -62,7 +62,7 @@ type Host struct {
 	TTL            int           `json:"ttl,omitempty"`
 	Online         bool          `json:"online"`
 	Probing        bool          `json:"probing,omitempty"`
-	MonitorState   string        `json:"monitorState,omitempty"` // baseline, new, online, changed, missing, offline
+	MonitorState   string        `json:"monitorState,omitempty"` // baseline, new, online, changed, missing, offline, parked, hopping
 	MissedCount    int           `json:"missedCount,omitempty"`
 	LastChange     string        `json:"lastChange,omitempty"`
 	WatchSeen        int           `json:"watchSeen,omitempty"`
@@ -91,7 +91,10 @@ type Host struct {
 	Parked         bool   `json:"parked,omitempty"`
 	ParkedNote     string `json:"parkedNote,omitempty"`
 	NotifyOnReturn bool   `json:"notifyOnReturn,omitempty"`
-	SharedIP       bool   `json:"sharedIp,omitempty"`
+	Hopping           bool   `json:"hopping,omitempty"`
+	InBaseline        bool   `json:"inBaseline,omitempty"`
+	IgnoreReliability bool   `json:"ignoreReliability,omitempty"`
+	SharedIP          bool   `json:"sharedIp,omitempty"`
 	IPHistoryCount int    `json:"ipHistoryCount,omitempty"`
 }
 
@@ -110,7 +113,9 @@ type HostAnnotation struct {
 	ParkedAt       time.Time `json:"parkedAt,omitempty"`
 	ParkedNote     string    `json:"parkedNote,omitempty"`
 	NotifyOnReturn bool      `json:"notifyOnReturn,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	Hopping           bool      `json:"hopping,omitempty"`
+	IgnoreReliability bool      `json:"ignoreReliability,omitempty"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 // IPDeviceEntry records one device (MAC) observed using a specific IPv4 address.
@@ -318,6 +323,7 @@ type AppSettings struct {
 	PersistOptions         bool          `json:"persistOptions"`     // Remember last scan options & theme
 	GroupByColor           bool              `json:"groupByColor"`
 	GroupBySubnet          bool              `json:"groupBySubnet,omitempty"`
+	HideMobileAndHopping   bool              `json:"hideMobileAndHopping,omitempty"` // Quick declutter toggle: hide non-baseline mobile phones & HOP devices
 	LastTargets            string        `json:"lastTargets"`
 	LastExclude            string        `json:"lastExclude"`
 	OUIUpdatedAt           string        `json:"ouiUpdatedAt"`

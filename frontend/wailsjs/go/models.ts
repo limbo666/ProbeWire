@@ -502,6 +502,7 @@ export namespace models {
 	    persistOptions: boolean;
 	    groupByColor: boolean;
 	    groupBySubnet?: boolean;
+	    hideMobileAndHopping?: boolean;
 	    lastTargets: string;
 	    lastExclude: string;
 	    ouiUpdatedAt: string;
@@ -539,6 +540,7 @@ export namespace models {
 	        this.persistOptions = source["persistOptions"];
 	        this.groupByColor = source["groupByColor"];
 	        this.groupBySubnet = source["groupBySubnet"];
+	        this.hideMobileAndHopping = source["hideMobileAndHopping"];
 	        this.lastTargets = source["lastTargets"];
 	        this.lastExclude = source["lastExclude"];
 	        this.ouiUpdatedAt = source["ouiUpdatedAt"];
@@ -721,6 +723,9 @@ export namespace models {
 	    parked?: boolean;
 	    parkedNote?: string;
 	    notifyOnReturn?: boolean;
+	    hopping?: boolean;
+	    inBaseline?: boolean;
+	    ignoreReliability?: boolean;
 	    sharedIp?: boolean;
 	    ipHistoryCount?: number;
 	
@@ -785,6 +790,9 @@ export namespace models {
 	        this.parked = source["parked"];
 	        this.parkedNote = source["parkedNote"];
 	        this.notifyOnReturn = source["notifyOnReturn"];
+	        this.hopping = source["hopping"];
+	        this.inBaseline = source["inBaseline"];
+	        this.ignoreReliability = source["ignoreReliability"];
 	        this.sharedIp = source["sharedIp"];
 	        this.ipHistoryCount = source["ipHistoryCount"];
 	    }
@@ -823,6 +831,8 @@ export namespace models {
 	    parkedAt?: any;
 	    parkedNote?: string;
 	    notifyOnReturn?: boolean;
+	    hopping?: boolean;
+	    ignoreReliability?: boolean;
 	    // Go type: time
 	    updatedAt: any;
 	
@@ -845,6 +855,8 @@ export namespace models {
 	        this.parkedAt = this.convertValues(source["parkedAt"], null);
 	        this.parkedNote = source["parkedNote"];
 	        this.notifyOnReturn = source["notifyOnReturn"];
+	        this.hopping = source["hopping"];
+	        this.ignoreReliability = source["ignoreReliability"];
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
 	    }
 	

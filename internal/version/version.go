@@ -1,7 +1,7 @@
 package version
 
 // Version is overridden at build time with -ldflags when cutting releases.
-var Version = "1.3.2"
+var Version = "1.3.3"
 
 // Commit is optionally injected at build time.
 var Commit = "dev"

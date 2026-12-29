@@ -192,6 +192,8 @@
               <div class="fp-flags">
                 <label class="check-inline"><input id="filterPrivateChk" type="checkbox" /> Private MAC only</label>
                 <label class="check-inline"><input id="filterDupChk" type="checkbox" /> Dup MAC only</label>
+                <label class="check-inline"><input id="filterBaselineChk" type="checkbox" /> Baseline only</label>
+                <label class="check-inline"><input id="filterNonBaselineChk" type="checkbox" /> Not in baseline</label>
               </div>
             </div>
           </div>
@@ -199,6 +201,7 @@
         </div>
 
           <button id="clearFiltersQuickBtn" class="btn btn-sm hidden" title="Clear all active filters">Reset Filters</button>
+          <button id="hideTransientBtn" type="button" class="btn btn-sm" title="Hide mobile phones (unless verified in Baseline) and HOP transient devices to declutter the main list">Hide Mobile/HOP</button>
           <button id="showParkedBtn" type="button" class="btn btn-sm hidden" title="Temporarily removed (TEMP) known devices are hidden by default — click to show or hide them">TEMP: 0</button>
 
         <div class="fb-group" title="Visual organization">
@@ -228,6 +231,7 @@
         <span><strong class="state-pill state-missing">MISS 1/N</strong> Missed sweep (grace period)</span>
         <span><strong class="state-pill state-offline">OFFLINE</strong> Missed ≥ grace sweeps</span>
         <span><strong class="state-pill state-parked">TEMP</strong> Temporarily removed (hidden by default)</span>
+        <span><strong class="state-pill state-hopping">HOP</strong> Transient / hopping device (quiet, skipped by Set Baseline)</span>
       </div>
 
       <!-- Fixed-Height Operations Strip (ZERO layout jump on scan start/stop!) -->
@@ -1131,6 +1135,10 @@
     <button data-ctx="details">Show Details Pane</button>
     <button data-ctx="toggle-mute" id="ctxMuteBtn">Mute Actions for Host</button>
     <button data-ctx="host-rule">Action Rule for Host…</button>
+    <button data-ctx="toggle-baseline" id="ctxBaselineBtn">Add to Baseline</button>
+    <button data-ctx="toggle-hopping" id="ctxHopBtn">Mark as Hopping (Transient)</button>
+    <button data-ctx="reset-rel">Reset Reliability Stats</button>
+    <button data-ctx="toggle-rel" id="ctxRelBtn">Stop Reliability Tracking</button>
     <button data-ctx="toggle-park" id="ctxParkBtn">Mark Temp Removed…</button>
     <button data-ctx="toggle-shared-ip" id="ctxSharedIpBtn">Mark as Shared / Test IP</button>
     <div class="ctx-color-row" id="ctxColorRow" title="Assign Color Group"></div>
@@ -1233,6 +1241,10 @@
                 <label class="check-row"><input type="checkbox" data-ctx-pref="details" checked /> Show Details Pane</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-mute" checked /> Mute Actions for Host</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="host-rule" checked /> Action Rule for Host</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-baseline" checked /> Add / Remove from Baseline</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-hopping" checked /> Mark as Hopping (Transient)</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="reset-rel" checked /> Reset Reliability Stats</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-rel" checked /> Stop / Resume Reliability</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-park" checked /> Mark Temp Removed</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-shared-ip" checked /> Shared / Test IP</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="colors" checked /> Color Swatches</label>

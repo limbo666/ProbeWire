@@ -372,3 +372,52 @@ func TestCloneProfileDataPreservesLabelsAndIPHistory(t *testing.T) {
 		t.Fatalf("expected cloned IP history on new site, got ok=%v rec=%+v", ok, rec)
 	}
 }
+
+func TestIncrementalBaselineAndHopping(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "state.json")
+	s := &Store{
+		path:  tmp,
+		state: defaultDiskState(true),
+	}
+	pid := DefaultProfileID
+	h1 := models.Host{IP: "192.168.1.10", MAC: "AA:00:00:00:00:10", Alias: "Server"}
+	h2 := models.Host{IP: "192.168.1.20", MAC: "AA:00:00:00:00:20", Alias: "Switch"}
+	h3 := models.Host{IP: "192.168.1.30", MAC: "AA:00:00:00:00:30", Alias: "Visitor Phone"}
+
+	if err := s.AddHostToBaseline(pid, h1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddHostToBaseline(pid, h2); err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsHostInBaseline(pid, h1.MAC, h1.IP) || !s.IsHostInBaseline(pid, h2.MAC, h2.IP) {
+		t.Fatalf("expected h1 and h2 in baseline")
+	}
+	if err := s.RemoveHostFromBaseline(pid, h1.MAC, h1.IP); err != nil {
+		t.Fatal(err)
+	}
+	if s.IsHostInBaseline(pid, h1.MAC, h1.IP) || !s.IsHostInBaseline(pid, h2.MAC, h2.IP) {
+		t.Fatalf("expected only h2 left in baseline after removing h1")
+	}
+
+	if err := s.SaveAnnotation(models.HostAnnotation{Key: HostKey(h3.MAC, h3.IP), Alias: "Visitor Phone", Color: "teal"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHostHopping(h3.MAC, h3.IP, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHostIgnoreReliability(h3.MAC, h3.IP, true); err != nil {
+		t.Fatal(err)
+	}
+
+	reloaded := &Store{path: tmp, state: defaultDiskState(true)}
+	reloaded.load()
+	got := models.Host{IP: h3.IP, MAC: h3.MAC}
+	reloaded.ApplyAnnotation(&got)
+	if !got.Hopping || !got.IgnoreReliability || got.Alias != "Visitor Phone" || got.Color != "teal" {
+		t.Fatalf("expected hopping + ignoreReliability + alias + color persisted across reload, got %+v", got)
+	}
+	if !reloaded.IsHostInBaseline(pid, h2.MAC, h2.IP) || reloaded.IsHostInBaseline(pid, h1.MAC, h1.IP) {
+		t.Fatalf("expected incremental baseline persisted across reload")
+	}
+}

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.2-0e639c" alt="Version 1.3.2" />
+  <img src="https://img.shields.io/badge/version-1.3.3-0e639c" alt="Version 1.3.3" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,16 @@
 
 ---
 
-## Key Features (v1.3.2)
+## Key Features (v1.3.3)
+
+- **Incremental Baseline (`✓` Column) & Hopping / Transient Devices (`HOP`):**
+  - Click any row's **`✓`** cell (or **Right-click → Add/Remove from Baseline**) to add or remove *just that device* in the active profile's Baseline without overwriting the rest. Sortable, toggleable in **`Columns ▾`**, and filterable in **`Filters ▾`** (*Baseline only* / *Not in baseline*).
+  - Tag visitor phones or roaming laptops as **`HOP`** to keep Watch quiet (zero `NEW_HOST`/`HOST_MISSING`/`HOST_OFFLINE` alerts, no reliability drops) and exclude them from **Set Baseline**.
+- **Quick `Hide Mobile/HOP` Declutter Filter:** persistent one-click toggle in the Monitor filter bar to hide `HOP` devices and non-baseline `mobile` devices (shows hidden count; verified Baseline phones remain visible).
+- **Stable Columns While Scanning & Watching:** permanent `table-layout: fixed` with balanced default column widths so columns stop shifting as names/vendors stream in; **`Subnet`** locks during active sweeps while **`Rel.`** stays dynamic after Watch gathers enough sweeps.
+- **Per-Device Reliability Reset & Stop Tracking:** right-click any host (or use Inspector **`Reset` / `Stop` / `Resume`** links) to clear Watch reliability counters (`0/0`) or persistently stop reliability tracking (`OFF` in `Rel.`).
+
+### Previously in v1.3.2
 
 - **Watch Mode Stability Hardening & Panic Logging:** fixed SSDP/UPnP keep-alive socket leaks, capped concurrent corner-popup OS threads, switched `state.json` writes to atomic temp+rename, added nil-context guards, and added crash-safe Go stack logging to **`probewire-crash.log`**.
 - **Convert `Default (Temp)` to New Site (`+ Save Current as New Site…`):** create a named site directly from the top **`SITE`** dropdown while copying device labels, colors, types, IP history, Baseline & startup rules.

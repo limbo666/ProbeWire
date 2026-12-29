@@ -111,16 +111,28 @@ func (t *Tracker) ClearAll() {
 	t.cycle = 0
 }
 
-// ResetBaseline clears events and promotes the currently online hosts to the clean baseline.
+// ResetBaseline clears events and promotes the currently online non-parked, non-hopping hosts to the clean baseline.
 func (t *Tracker) ResetBaseline() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	baseCount := 0
 	for k, h := range t.hosts {
 		if h.MonitorState == "offline" {
 			delete(t.hosts, k)
 			continue
 		}
+		if h.Parked || h.Hopping {
+			h.InBaseline = false
+			if h.Parked {
+				h.MonitorState = "parked"
+			} else {
+				h.MonitorState = "hopping"
+			}
+			t.hosts[k] = h
+			continue
+		}
 		h.MonitorState = "baseline"
+		h.InBaseline = true
 		h.MissedCount = 0
 		h.LastChange = ""
 		h.WatchSeen = 1
@@ -128,15 +140,16 @@ func (t *Tracker) ResetBaseline() {
 		h.ReliabilityPct = 0
 		h.ReliabilityLabel = ""
 		t.hosts[k] = h
+		baseCount++
 	}
 	t.rebuildIPMapLocked()
-	t.baselineSet = len(t.hosts) > 0
+	t.baselineSet = baseCount > 0
 	t.events = nil
 	if t.baselineSet {
 		t.appendEventLocked(models.ChangeEvent{
 			Type:     "BASELINE",
 			Severity: "info",
-			Details:  fmt.Sprintf("Baseline locked with %d online host(s)", len(t.hosts)),
+			Details:  fmt.Sprintf("Baseline locked with %d online host(s)", baseCount),
 		})
 	}
 }
@@ -318,8 +331,12 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 
 		prev, existed := t.hosts[key]
 		if !existed {
-			if firstBaseline {
+			if incoming.Hopping {
+				incoming.MonitorState = "hopping"
+				incoming.LastChange = "Hopping (online)"
+			} else if firstBaseline {
 				incoming.MonitorState = "baseline"
+				incoming.InBaseline = true
 			} else {
 				incoming.MonitorState = "new"
 				incoming.LastChange = "New host joined"
@@ -350,9 +367,19 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 		incoming.MissedCount = 0
 		incoming.WatchSeen = prev.WatchSeen + 1
 		incoming.WatchTotal = prev.WatchTotal + 1
+		incoming.Hopping = incoming.Hopping || prev.Hopping
+		incoming.InBaseline = prev.InBaseline
+		incoming.IgnoreReliability = incoming.IgnoreReliability || prev.IgnoreReliability
 		t.updateReliabilityLocked(&incoming)
 		changed := false
 		changeNotes := []string{}
+
+		if incoming.Hopping {
+			incoming.MonitorState = "hopping"
+			incoming.LastChange = "Hopping (online)"
+			t.hosts[key] = incoming
+			continue
+		}
 
 		if prev.Parked {
 			// Device was temporarily removed (TEMP) and has now returned!
@@ -492,6 +519,15 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 				t.hosts[key] = h
 				continue
 			}
+			// Hopping/transient devices (visitors, colleagues' phones) stay quiet: no MISS/OFFLINE,
+			// no MissedCount bump, no reliability drop, no alert spam.
+			if h.Hopping {
+				h.Online = false
+				h.MonitorState = "hopping"
+				h.LastChange = "Hopping (away)"
+				t.hosts[key] = h
+				continue
+			}
 			h.MissedCount++
 			h.WatchTotal++
 			h.Online = false
@@ -583,6 +619,10 @@ func (t *Tracker) Status(active, sweeping bool, nextSweepSec int) models.Monitor
 		switch h.MonitorState {
 		case "parked":
 			st.ParkedCount++
+		case "hopping":
+			if h.Online {
+				st.OnlineCount++
+			}
 		case "new":
 			st.NewCount++
 			st.OnlineCount++
@@ -640,6 +680,96 @@ func (t *Tracker) SetHostParked(mac, ip string, parked bool, note string, notify
 	}
 }
 
+// SetHostHopping toggles the HOP (hopping/transient) state on an already-tracked host in memory.
+func (t *Tracker) SetHostHopping(mac, ip string, hopping bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	targetKey := store.HostKey(mac, ip)
+	for k, h := range t.hosts {
+		if k == targetKey || (ip != "" && h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac))) {
+			h.Hopping = hopping
+			if hopping {
+				h.InBaseline = false
+				h.MonitorState = "hopping"
+				if h.Online {
+					h.LastChange = "Hopping (online)"
+				} else {
+					h.LastChange = "Hopping (away)"
+				}
+			} else if h.MonitorState == "hopping" {
+				if h.Online {
+					h.MonitorState = "online"
+				} else {
+					h.MonitorState = "offline"
+				}
+				h.LastChange = ""
+			}
+			t.hosts[k] = h
+		}
+	}
+}
+
+// ResetHostReliability clears Watch reliability counters for one device so it starts fresh.
+func (t *Tracker) ResetHostReliability(mac, ip string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	targetKey := store.HostKey(mac, ip)
+	for k, h := range t.hosts {
+		if k == targetKey || (ip != "" && h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac))) {
+			h.WatchSeen = 0
+			h.WatchTotal = 0
+			h.ReliabilityPct = 0
+			h.ReliabilityLabel = ""
+			t.hosts[k] = h
+		}
+	}
+}
+
+// SetHostIgnoreReliability disables or re-enables Watch reliability tracking for one device.
+func (t *Tracker) SetHostIgnoreReliability(mac, ip string, ignore bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	targetKey := store.HostKey(mac, ip)
+	for k, h := range t.hosts {
+		if k == targetKey || (ip != "" && h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac))) {
+			h.IgnoreReliability = ignore
+			if ignore {
+				h.WatchSeen = 0
+				h.WatchTotal = 0
+				h.ReliabilityPct = 0
+				h.ReliabilityLabel = ""
+			}
+			t.hosts[k] = h
+		}
+	}
+}
+
+// SetHostInBaseline toggles a single tracked host's Baseline membership in memory.
+func (t *Tracker) SetHostInBaseline(mac, ip string, inBase bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	targetKey := store.HostKey(mac, ip)
+	for k, h := range t.hosts {
+		if k == targetKey || (ip != "" && h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac))) {
+			h.InBaseline = inBase
+			if inBase {
+				h.Hopping = false
+				h.MonitorState = "baseline"
+				h.MissedCount = 0
+				h.LastChange = ""
+				t.baselineSet = true
+			} else if h.MonitorState == "baseline" {
+				if h.Online {
+					h.MonitorState = "online"
+				} else {
+					h.MonitorState = "offline"
+				}
+			}
+			t.hosts[k] = h
+		}
+	}
+}
+
 // SetIPShared updates the Shared/Test/Bench IP flag on tracked hosts sharing ip.
 func (t *Tracker) SetIPShared(ip string, shared bool) {
 	t.mu.Lock()
@@ -674,6 +804,13 @@ func (t *Tracker) UpdateAnnotation(mac, ip, alias, notes, group, color, typeOver
 }
 
 func (t *Tracker) updateReliabilityLocked(h *models.Host) {
+	if h.IgnoreReliability {
+		h.WatchSeen = 0
+		h.WatchTotal = 0
+		h.ReliabilityPct = 0
+		h.ReliabilityLabel = ""
+		return
+	}
 	if h.WatchTotal <= 0 {
 		h.ReliabilityPct = 0
 		h.ReliabilityLabel = ""
@@ -734,6 +871,9 @@ func (t *Tracker) UpsertHost(updated models.Host) {
 			if updated.TypeOverride == "" {
 				updated.TypeOverride = h.TypeOverride
 			}
+			updated.Hopping = h.Hopping
+			updated.InBaseline = h.InBaseline
+			updated.IgnoreReliability = h.IgnoreReliability
 			t.hosts[k] = updated
 			t.rebuildIPMapLocked()
 			return

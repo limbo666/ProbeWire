@@ -1125,6 +1125,12 @@ func printTable(summary models.ScanSummary) {
 		if h.Parked {
 			tag += " [TEMP]"
 		}
+		if h.Hopping {
+			tag += " [HOP]"
+		}
+		if h.InBaseline {
+			tag += " [BASE]"
+		}
 		if h.SharedIP {
 			tag += fmt.Sprintf(" [TEST:%d]", h.IPHistoryCount)
 		} else if h.IPHistoryCount >= 2 {

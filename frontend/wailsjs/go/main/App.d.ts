@@ -166,6 +166,8 @@ export function ResetAllSettings():Promise<void>;
 
 export function ResetBaseline():Promise<void>;
 
+export function ResetHostReliability(arg1:string,arg2:string):Promise<void>;
+
 export function RunCustomCommand(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function RunDNSBenchmark(arg1:string,arg2:string):Promise<netdiag.DNSReport>;
@@ -193,6 +195,12 @@ export function SetEventAcknowledged(arg1:number,arg2:boolean):Promise<boolean>;
 export function SetFingerprintAutoMatch(arg1:boolean):Promise<void>;
 
 export function SetFingerprintKeep(arg1:string,arg2:boolean):Promise<void>;
+
+export function SetHostHopping(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function SetHostIgnoreReliability(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
+export function SetHostInBaseline(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function SetHostParked(arg1:string,arg2:string,arg3:boolean,arg4:string,arg5:boolean):Promise<void>;
 

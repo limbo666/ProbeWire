@@ -30,6 +30,7 @@ const state = {
     persistOptions: true,
     groupByColor: false,
     groupBySubnet: false,
+    hideMobileAndHopping: false,
     monitor: {
       intervalSec: 30, graceCycles: 2, trackPorts: true, trackIpMac: true,
       trackMissing: false, emitDupMac: true, keepOfflineRows: true
@@ -44,6 +45,7 @@ const state = {
   pickerIP: null,
   inspTab: 'overview',
   scanning: false,
+  lockedSubnetCol: null,
   scanStartedAt: 0,
   elapsedTimer: null,
   renderQueued: false,
@@ -972,6 +974,7 @@ function stateBadge(h) {
     case 'missing': return `<span class="state-pill state-missing">MISS ${h.missedCount || 1}</span>`;
     case 'offline': return '<span class="state-pill state-offline">OFFLINE</span>';
     case 'parked': return '<span class="state-pill state-parked">TEMP</span>';
+    case 'hopping': return '<span class="state-pill state-hopping">HOP</span>';
     case 'baseline': return '<span class="state-pill state-baseline">BASE</span>';
     default: return '<span class="state-pill state-online">ONLINE</span>';
   }
@@ -1148,6 +1151,8 @@ function countActiveFilters() {
   if (f.colors.size) n += f.colors.size;
   if (el('filterPrivateChk')?.checked) n++;
   if (el('filterDupChk')?.checked) n++;
+  if (el('filterBaselineChk')?.checked) n++;
+  if (el('filterNonBaselineChk')?.checked) n++;
   return n;
 }
 
@@ -1174,6 +1179,8 @@ function clearAllFilters() {
   state.filters.colors.clear();
   el('filterPrivateChk').checked = false;
   el('filterDupChk').checked = false;
+  if (el('filterBaselineChk')) el('filterBaselineChk').checked = false;
+  if (el('filterNonBaselineChk')) el('filterNonBaselineChk').checked = false;
   el('fpSearchVendor').value = '';
   el('fpSearchName').value = '';
   renderFilterPanel();
@@ -1216,7 +1223,7 @@ function renderFilterPanel() {
     });
   };
 
-  const stateLabels = { baseline: 'BASE', online: 'ONLINE', new: 'NEW', changed: 'CHANGED', missing: 'MISS', offline: 'OFFLINE', parked: 'TEMP' };
+  const stateLabels = { baseline: 'BASE', online: 'ONLINE', new: 'NEW', changed: 'CHANGED', missing: 'MISS', offline: 'OFFLINE', parked: 'TEMP', hopping: 'HOP' };
   const subnetMap = countBy((h) => hostSubnet(h) || '(unknown)');
   const hasMultiSub = getDistinctSubnets().length >= 2;
   el('fpColSubnet')?.classList.toggle('hidden', !hasMultiSub);
@@ -1272,11 +1279,23 @@ function filteredHosts() {
   const f = state.filters;
   const privOnly = el('filterPrivateChk').checked;
   const dupOnly = el('filterDupChk').checked;
+  const baseOnly = !!el('filterBaselineChk')?.checked;
+  const nonBaseOnly = !!el('filterNonBaselineChk')?.checked;
 
   let arr = Array.from(state.hosts.values());
   const showParked = !!state.settings?.monitor?.showParkedRows || f.states.has('parked');
   if (!showParked) {
     arr = arr.filter((h) => !h.parked && h.monitorState !== 'parked');
+  }
+  const hideTransient = !!state.settings?.hideMobileAndHopping;
+  if (hideTransient) {
+    const allowHop = f.states.has('hopping');
+    const allowMob = f.types.has('mobile');
+    arr = arr.filter((h) => {
+      if (isHoppingHost(h)) return allowHop;
+      if (isMobileHost(h) && !h.inBaseline) return allowMob;
+      return true;
+    });
   }
   if (f.subnets.size) {
     arr = arr.filter((h) => f.subnets.has(hostSubnet(h) || '(unknown)'));
@@ -1298,6 +1317,8 @@ function filteredHosts() {
   }
   if (privOnly) arr = arr.filter((h) => h.randomizedMac);
   if (dupOnly) arr = arr.filter((h) => h.duplicateMac);
+  if (baseOnly && !nonBaseOnly) arr = arr.filter((h) => !!h.inBaseline);
+  if (nonBaseOnly && !baseOnly) arr = arr.filter((h) => !h.inBaseline);
 
   if (q) {
     arr = arr.filter((h) => [
@@ -1309,7 +1330,7 @@ function filteredHosts() {
 
   const groupByColor = el('groupByColorChk').checked;
   const groupBySubnet = !!el('groupBySubnetChk')?.checked && getDistinctSubnets().length >= 2;
-  const stateRank = { new: 1, changed: 2, offline: 3, missing: 4, online: 5, baseline: 6, parked: 7 };
+  const stateRank = { new: 1, changed: 2, offline: 3, missing: 4, online: 5, baseline: 6, hopping: 7, parked: 8 };
   const dir = state.sortAsc ? 1 : -1;
   arr.sort((a, b) => {
     if (groupBySubnet) {
@@ -1322,6 +1343,7 @@ function filteredHosts() {
       if (cr !== 0) return cr;
     }
     switch (state.sortKey) {
+      case 'inBaseline': return ((a.inBaseline ? 1 : 0) - (b.inBaseline ? 1 : 0)) * dir || (ipNum(a.ip) - ipNum(b.ip));
       case 'subnet': return (ipNum(hostSubnet(a).split('/')[0]) - ipNum(hostSubnet(b).split('/')[0])) * dir || (ipNum(a.ip) - ipNum(b.ip));
       case 'color': return (colorRank(a.color) - colorRank(b.color)) * dir || (ipNum(a.ip) - ipNum(b.ip));
       case 'ip': return (ipNum(a.ip) - ipNum(b.ip)) * dir;
@@ -1338,6 +1360,18 @@ function filteredHosts() {
 
 function rttCls(ms) { return !ms || ms <= 0 ? 'tag-muted' : (ms < 15 ? 'rtt-ok' : (ms < 60 ? 'rtt-warn' : 'rtt-high')); }
 
+function isHoppingHost(h) {
+  return !!(h && (h.hopping || h.monitorState === 'hopping'));
+}
+function isMobileHost(h) {
+  return String(h?.deviceType || '').toLowerCase() === 'mobile';
+}
+function hasMultiTargetSpec() {
+  const raw = (state.lastSummary?.targets || el('targetsInput')?.value || '').trim();
+  const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  return parts.length >= 2;
+}
+
 function updateSummary() {
   const arr = Array.from(state.hosts.values());
   const parkedCnt = arr.filter((h) => h.parked || h.monitorState === 'parked').length;
@@ -1348,11 +1382,22 @@ function updateSummary() {
     parkedBtn.classList.toggle('is-active', showing);
     parkedBtn.textContent = showing ? `TEMP: ${parkedCnt} (shown)` : `TEMP: ${parkedCnt} (hidden)`;
   }
+  const transientCnt = arr.filter((h) => !h.parked && h.monitorState !== 'parked' && (isHoppingHost(h) || (isMobileHost(h) && !h.inBaseline))).length;
+  const transBtn = el('hideTransientBtn');
+  if (transBtn) {
+    const hiding = !!state.settings?.hideMobileAndHopping;
+    transBtn.classList.toggle('is-active', hiding);
+    transBtn.textContent = hiding
+      ? `Mobile/HOP hidden (${transientCnt})`
+      : (transientCnt > 0 ? `Hide Mobile/HOP (${transientCnt})` : 'Hide Mobile/HOP');
+  }
+  const baseCnt = arr.filter((h) => !!h.inBaseline).length;
   const online = arr.filter((h) => !h.parked && h.monitorState !== 'parked' && h.online !== false && h.monitorState !== 'offline' && h.monitorState !== 'missing').length;
   el('tabHostCount').textContent = String(online);
   const ports = arr.reduce((s, h) => s + (h.openPorts?.length || 0), 0);
   const dur = state.lastSummary ? (state.lastSummary.durationMs >= 1000 ? `${(state.lastSummary.durationMs / 1000).toFixed(2)}s` : `${state.lastSummary.durationMs}ms`) : '—';
-  el('summaryInline').textContent = `${online} online / ${arr.length} total · ${ports} ports · ${dur}`;
+  const basePart = baseCnt > 0 ? ` · ${baseCnt} base` : '';
+  el('summaryInline').textContent = `${online} online / ${arr.length} total${basePart} · ${ports} ports · ${dur}`;
   el('exportBtn').disabled = arr.length === 0 || state.scanning;
   if (el('saveSnapBtn')) el('saveSnapBtn').disabled = arr.length === 0 || state.scanning;
   if (el('tabTopoCount')) el('tabTopoCount').textContent = String(arr.length);
@@ -1601,9 +1646,10 @@ async function saveHostRuleModal() {
 
 const MONITOR_COLS = [
   { id: 'state', label: 'State', sort: 'monitorState', cls: '' },
+  { id: 'base', label: '✓', sort: 'inBaseline', cls: 'col-base', title: 'Verified in Baseline — click checkmark to add/remove just this device without overwriting the whole Baseline' },
   { id: 'color', label: 'Color', sort: 'color', cls: 'col-color', title: 'Click any swatch to assign a color group tag; click header to sort by color' },
   { id: 'ip', label: 'IP Address', sort: 'ip', cls: '', locked: true },
-  { id: 'subnet', label: 'Subnet', sort: 'subnet', cls: 'mono', autoSubnet: true, title: 'Appears automatically when hosts span 2+ subnets' },
+  { id: 'subnet', label: 'Subnet', sort: 'subnet', cls: 'mono', autoSubnet: true, title: 'Shown when target range spans 2+ subnets (locked during active scan so columns do not jump)' },
   { id: 'name', label: 'Name / Title', sort: 'name', cls: '' },
   { id: 'mac', label: 'MAC Address', sort: 'mac', cls: '' },
   { id: 'vendor', label: 'Vendor', sort: 'vendor', cls: '' },
@@ -1613,6 +1659,21 @@ const MONITOR_COLS = [
   { id: 'ports', label: 'Ports', sort: 'ports', cls: '' },
   { id: 'via', label: 'Discovery / Change', sort: '', cls: '' }
 ];
+const DEFAULT_COL_WIDTHS = {
+  state: 76,
+  base: 32,
+  color: 44,
+  ip: 148,
+  subnet: 122,
+  name: 210,
+  mac: 152,
+  vendor: 180,
+  type: 92,
+  rtt: 72,
+  rel: 64,
+  ports: 128,
+  via: 142
+};
 const MONITOR_COL_MAP = new Map(MONITOR_COLS.map((c) => [c.id, c]));
 let dragColId = null;
 
@@ -1724,12 +1785,12 @@ function renderTableHeader(cols) {
   const tr = el('hostTableHeadRow');
   if (!tr) return;
   const widths = state.settings?.columnWidths || {};
-  const hasWidths = Object.keys(widths).length > 0;
-  tr.closest('table')?.classList.toggle('has-col-widths', hasWidths);
+  // Always keep table-layout: fixed with stable defaults so columns never jump mid-scan as names/vendors stream in.
+  tr.closest('table')?.classList.add('has-col-widths');
   tr.innerHTML = cols.map((c) => {
     const classes = [c.sort ? 'sortable' : '', c.cls || ''];
     if (c.sort && c.sort === state.sortKey) classes.push(state.sortAsc ? 'sort-asc' : 'sort-desc');
-    const w = Number(widths[c.id]) || 0;
+    const w = Number(widths[c.id]) || DEFAULT_COL_WIDTHS[c.id] || 0;
     const wStyle = w > 0 ? `style="width:${w}px;min-width:${w}px"` : '';
     return `<th data-col-id="${c.id}" ${c.sort ? `data-sort="${c.sort}"` : ''} ${wStyle} class="${classes.filter(Boolean).join(' ')}" draggable="true" title="${esc(c.title ? `${c.title} — drag edge to resize, drag header to reorder` : 'Click to sort • Drag edge to resize • Drag header to reorder • Right-click for Columns')}">${esc(c.label)}<span class="col-resize-handle" data-resize-col="${c.id}" title="Drag to resize (double-click to reset width)"></span></th>`;
   }).join('');
@@ -1774,7 +1835,8 @@ function renderTableHeader(cols) {
         table.classList.add('has-col-widths');
       }
       const onMove = (ev) => {
-        curW = Math.max(44, Math.min(640, Math.round(startW + (ev.clientX - startX))));
+        const minW = (id === 'base' || id === 'color') ? 30 : 44;
+        curW = Math.max(minW, Math.min(640, Math.round(startW + (ev.clientX - startX))));
         th.style.width = `${curW}px`;
         th.style.minWidth = `${curW}px`;
       };
@@ -1848,10 +1910,12 @@ function renderTable() {
   const tbody = el('hostTableBody');
   const empty = el('emptyState');
 
-  // Auto-show Reliability column once Watch has gathered enough sweeps, and Subnet column for 2+ subnets.
+  // Keep Rel. dynamic once Watch collects enough sweeps; lock Subnet column during active sweeps so columns never jump mid-scan.
   const showRel = Array.from(state.hosts.values()).some((h) => !!h.reliabilityLabel);
   const subs = getDistinctSubnets();
-  const showSubnet = subs.length >= 2;
+  const showSubnet = state.scanning && state.lockedSubnetCol !== null
+    ? state.lockedSubnetCol
+    : (hasMultiTargetSpec() || subs.length >= 2);
   const cols = getVisibleColumns(showRel, showSubnet);
   renderTableHeader(cols);
   renderSubnetPillBar();
@@ -1883,7 +1947,7 @@ function renderTable() {
   tbody.innerHTML = rows.map((h) => {
     const sel = state.selectedIP === h.ip ? 'selected' : '';
     const mState = h.monitorState || '';
-    const rowCls = h.probing ? 'row-probing' : (mState === 'parked' || h.parked ? 'row-parked' : (mState === 'new' ? 'row-new' : mState === 'changed' ? 'row-changed' : mState === 'missing' ? 'row-missing' : mState === 'offline' ? 'row-offline' : ''));
+    const rowCls = h.probing ? 'row-probing' : (mState === 'parked' || h.parked ? 'row-parked' : (mState === 'hopping' || h.hopping ? 'row-hopping' : (mState === 'new' ? 'row-new' : mState === 'changed' ? 'row-changed' : mState === 'missing' ? 'row-missing' : mState === 'offline' ? 'row-offline' : '')));
     const swCls = h.color ? `c-tag-${h.color}` : 'c-tag-none';
     const isDupIP = /(ip conflict|conflict:\s*\d)/i.test(h.lastChange || '');
     const ipTags = [];
@@ -1906,7 +1970,9 @@ function renderTable() {
     const rtt = h.rttMs > 0 ? `${h.rttMs.toFixed(1)} ms` : '—';
     let relCell = '';
     if (showRel) {
-      if (h.reliabilityLabel) {
+      if (h.ignoreReliability) {
+        relCell = `<td class="col-num mono tag-muted" title="Reliability tracking stopped for this device — right-click or use Inspector to resume">OFF</td>`;
+      } else if (h.reliabilityLabel) {
         const cls = h.reliabilityLabel === 'stable' ? 'c-ok' : (h.reliabilityLabel === 'fair' ? 'c-warn' : 'c-err');
         relCell = `<td class="col-num mono ${cls}" title="Seen ${h.watchSeen}/${h.watchTotal} sweeps (${h.reliabilityPct.toFixed(1)}%) — ${h.reliabilityLabel}">${h.reliabilityPct.toFixed(0)}%</td>`;
       } else {
@@ -1918,6 +1984,7 @@ function renderTable() {
 
     const cellMap = {
       state: `<td>${stateBadge(h)}</td>`,
+      base: `<td class="base-cell"><button type="button" class="base-chk-btn ${h.inBaseline ? 'is-checked' : ''}" data-base-ip="${esc(h.ip)}" title="${h.inBaseline ? 'In Baseline — click to remove just this host' : 'Not in Baseline — click to add just this host without replacing the whole Baseline'}" aria-label="${h.inBaseline ? 'Remove from baseline' : 'Add to baseline'}">${h.inBaseline ? '✓' : ''}</button></td>`,
       color: `<td class="color-cell"><button class="color-swatch-btn ${swCls}" data-color-ip="${esc(h.ip)}" title="Color: ${COLOR_LABELS[h.color || '']} (click to change)"></button></td>`,
       ip: `<td class="mono ip-cell" data-open-ip="${esc(h.ip)}" title="Double-click to open ${esc(webUrl)} in default browser">${esc(h.ip)}${ipTags.join('')}</td>`,
       subnet: `<td class="mono tag-muted">${esc(hostSubnet(h) || '—')}</td>`,
@@ -1941,6 +2008,19 @@ function renderTable() {
     }
     return `${prefix}<tr data-ip="${esc(h.ip)}" class="${sel} ${rowCls}">${cols.map((c) => cellMap[c.id] || '').join('')}</tr>`;
   }).join('');
+
+  tbody.querySelectorAll('[data-base-ip]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const h = state.hosts.get(btn.dataset.baseIp);
+      if (!h) return;
+      const next = !h.inBaseline;
+      try {
+        await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
+        toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
+      } catch (err) { toast(`Baseline update failed: ${err}`, 3000); }
+    });
+  });
 
   tbody.querySelectorAll('[data-color-ip]').forEach((btn) => {
     btn.addEventListener('click', (e) => {
@@ -2000,6 +2080,12 @@ function renderTable() {
       if (muteBtn && hObj) muteBtn.textContent = isHostActionMuted(hObj) ? 'Unmute Actions for Host' : 'Mute Actions for Host';
       const parkBtn = el('ctxParkBtn');
       if (parkBtn && hObj) parkBtn.textContent = hObj.parked ? 'Restore from TEMP' : 'Mark Temp Removed…';
+      const baseBtn = el('ctxBaselineBtn');
+      if (baseBtn && hObj) baseBtn.textContent = hObj.inBaseline ? 'Remove from Baseline' : 'Add to Baseline';
+      const hopBtn = el('ctxHopBtn');
+      if (hopBtn && hObj) hopBtn.textContent = hObj.hopping ? 'Unmark Hopping (Transient)' : 'Mark as Hopping (Transient)';
+      const relBtn = el('ctxRelBtn');
+      if (relBtn && hObj) relBtn.textContent = hObj.ignoreReliability ? 'Resume Reliability Tracking' : 'Stop Reliability Tracking';
       const shBtn = el('ctxSharedIpBtn');
       if (shBtn && hObj) shBtn.textContent = hObj.sharedIp ? 'Unmark Shared / Test IP' : 'Mark as Shared / Test IP';
       el('ctxColorRow').innerHTML = COLOR_ORDER.map((c) => `<button class="color-swatch-btn ${c ? `c-tag-${c}` : 'c-tag-none'}" data-ctx-color="${c}" title="${COLOR_LABELS[c]}"></button>`).join('');
@@ -2060,6 +2146,7 @@ function renderInspector() {
   const conf = h.typeConfidence ? `${h.deviceType} (${h.typeConfidence}%)` : h.deviceType;
   el('insp-overview').innerHTML = `${parkBanner}<table class="kv-table">
     ${kvRow('Monitor State', `${stateBadge(h)}${h.lastChange ? ` <span class="tag-muted">${esc(h.lastChange)}</span>` : ''}`)}
+    ${kvRow('Baseline / Mode', `<button id="inspToggleBaseBtn" type="button" class="link-mini">${h.inBaseline ? '✓ In Baseline (Remove)' : '+ Add to Baseline'}</button> · <button id="inspToggleHopBtn" type="button" class="link-mini">${h.hopping ? 'HOP (Unmark)' : 'Mark Hopping'}</button>`)}
     ${kvRow('Color Group', `<span class="color-swatch-btn ${h.color ? `c-tag-${h.color}` : 'c-tag-none'}" style="cursor:default"></span> ${esc(COLOR_LABELS[h.color || ''])}`)}
     ${kvRow('Alias', esc(h.alias || '—'))}
     ${h.hostname ? kvRow('Name / Source', `${esc(h.hostname)}${h.nameSource ? ` <span class="tag tag-muted">${esc(h.nameSource)}</span>` : ''}`, true) : ''}
@@ -2069,9 +2156,12 @@ function renderInspector() {
     ${kvRow('Device Type', `${esc(conf)}${h.typeReason ? `<br><span class="tag-muted">${esc(h.typeReason)}</span>` : ''}`)}
     ${kvRow('OS Hint / TTL', esc(h.osHint ? `${h.osHint} (TTL ${h.ttl})` : (h.ttl ? `TTL ${h.ttl}` : '—')))}
     ${kvRow('Latency', h.rttMs > 0 ? `${h.rttMs.toFixed(1)} ms` : '—', true)}
-    ${kvRow('Reliability', h.reliabilityLabel
-      ? `<span class="${h.reliabilityLabel === 'stable' ? 'c-ok' : (h.reliabilityLabel === 'fair' ? 'c-warn' : 'c-err')}">${h.reliabilityPct.toFixed(1)}% (${esc(h.reliabilityLabel)})</span> — ${h.watchSeen}/${h.watchTotal} sweeps`
-      : (h.watchTotal > 0 ? `<span class="tag-muted">Collecting (${h.watchSeen}/${h.watchTotal} sweeps)</span>` : '—'))}
+    ${kvRow('Reliability', (h.ignoreReliability
+      ? `<span class="tag-muted">Stopped (OFF)</span>`
+      : (h.reliabilityLabel
+        ? `<span class="${h.reliabilityLabel === 'stable' ? 'c-ok' : (h.reliabilityLabel === 'fair' ? 'c-warn' : 'c-err')}">${h.reliabilityPct.toFixed(1)}% (${esc(h.reliabilityLabel)})</span> — ${h.watchSeen}/${h.watchTotal} sweeps`
+        : (h.watchTotal > 0 ? `<span class="tag-muted">Collecting (${h.watchSeen}/${h.watchTotal} sweeps)</span>` : '—')))
+      + ` · <button id="inspResetRelBtn" type="button" class="link-mini">Reset</button> · <button id="inspToggleRelBtn" type="button" class="link-mini">${h.ignoreReliability ? 'Resume' : 'Stop'}</button>`)}
     ${kvRow('Discovery', esc((h.discoveryModes || []).join(', ')), true)}
     ${kvRow('First / Last', `${esc(h.firstSeen ? new Date(h.firstSeen).toLocaleTimeString() : '—')} / ${esc(h.lastSeen ? new Date(h.lastSeen).toLocaleTimeString() : '—')}`, true)}
   </table><div id="inspIpHistBox"></div>`;
@@ -2079,6 +2169,25 @@ function renderInspector() {
   el('inspRestoreParkBtn')?.addEventListener('click', async () => {
     await getApp()?.SetHostParked(h.mac || '', h.ip, false, '', false);
     toast(`${h.ip} restored from TEMP`, 2200);
+  });
+  el('inspToggleBaseBtn')?.addEventListener('click', async () => {
+    const next = !h.inBaseline;
+    await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
+    toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
+  });
+  el('inspToggleHopBtn')?.addEventListener('click', async () => {
+    const next = !h.hopping;
+    await getApp()?.SetHostHopping(h.mac || '', h.ip, next);
+    toast(next ? `${h.ip} marked HOP (transient — skipped by Set Baseline)` : `${h.ip} unmarked from HOP`, 2400);
+  });
+  el('inspResetRelBtn')?.addEventListener('click', async () => {
+    await getApp()?.ResetHostReliability(h.mac || '', h.ip);
+    toast(`Reliability stats reset for ${h.ip}`, 2000);
+  });
+  el('inspToggleRelBtn')?.addEventListener('click', async () => {
+    const next = !h.ignoreReliability;
+    await getApp()?.SetHostIgnoreReliability(h.mac || '', h.ip, next);
+    toast(next ? `Stopped reliability tracking for ${h.ip}` : `Resumed reliability tracking for ${h.ip}`, 2200);
   });
   renderInspectorIPHistory(h);
 
@@ -2351,6 +2460,7 @@ async function toggleEventRead(id) {
 
 function startBanner(label) {
   state.scanning = true;
+  state.lockedSubnetCol = hasMultiTargetSpec() || getDistinctSubnets().length >= 2;
   state.scanStartedAt = performance.now();
   clearInterval(state.elapsedTimer);
   state.elapsedTimer = setInterval(() => { el('mElapsed').textContent = `${((performance.now() - state.scanStartedAt) / 1000).toFixed(1)}s`; }, 100);
@@ -2366,6 +2476,7 @@ function startBanner(label) {
 
 function stopBanner(msg, kind = 'ok') {
   state.scanning = false;
+  state.lockedSubnetCol = null;
   clearInterval(state.elapsedTimer);
   state.elapsedTimer = null;
   el('opsScanView').classList.add('hidden');
@@ -3886,14 +3997,31 @@ function bindEvents() {
     try { const p = await getApp()?.ExportDiffJSON(lastSnapCmpReport); if (p) toast(`Saved JSON: ${p}`); } catch (e) { toast(`${e}`, 3500); }
   });
 
-  el('baselineBtn').addEventListener('click', async () => { await getApp()?.ResetBaseline(); toast('Current online hosts locked as baseline'); });
+  el('baselineBtn').addEventListener('click', async () => {
+    await getApp()?.ResetBaseline();
+    for (const h of state.hosts.values()) {
+      if (!h.parked && !h.hopping && h.monitorState !== 'offline') {
+        h.inBaseline = true;
+        h.monitorState = 'baseline';
+        h.missedCount = 0;
+        h.lastChange = '';
+      } else {
+        h.inBaseline = false;
+        if (h.parked) h.monitorState = 'parked';
+        else if (h.hopping) h.monitorState = 'hopping';
+      }
+    }
+    renderTable();
+    if (state.selectedIP && state.hosts.has(state.selectedIP)) renderInspector();
+    toast('Current online hosts locked as baseline (TEMP & HOP skipped)');
+  });
   el('stateHelpBtn').addEventListener('click', () => el('stateLegend').classList.toggle('hidden'));
   el('themeToggleBtn').addEventListener('click', async () => {
     applyTheme(state.settings.theme === 'dark' ? 'light' : 'dark', state.settings.density);
     await getApp()?.SaveSettings(state.settings);
   });
 
-  ['searchInput','groupByColorChk','groupBySubnetChk','filterPrivateChk','filterDupChk']
+  ['searchInput','groupByColorChk','groupBySubnetChk','filterPrivateChk','filterDupChk','filterBaselineChk','filterNonBaselineChk']
     .forEach((id) => {
       const node = el(id);
       if (!node) return;
@@ -4121,6 +4249,28 @@ function bindEvents() {
       case 'details': await setInspectorEnabled(true, true); break;
       case 'toggle-mute': await toggleMuteHostActions(h.ip); break;
       case 'host-rule': openHostRuleModal(h.ip); break;
+      case 'toggle-baseline': {
+        const next = !h.inBaseline;
+        await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
+        toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
+        break;
+      }
+      case 'toggle-hopping': {
+        const next = !h.hopping;
+        await getApp()?.SetHostHopping(h.mac || '', h.ip, next);
+        toast(next ? `${h.ip} marked HOP (transient — quiet & skipped by Set Baseline)` : `${h.ip} unmarked from HOP`, 2400);
+        break;
+      }
+      case 'reset-rel':
+        await getApp()?.ResetHostReliability(h.mac || '', h.ip);
+        toast(`Reliability stats reset for ${h.ip}`, 2000);
+        break;
+      case 'toggle-rel': {
+        const next = !h.ignoreReliability;
+        await getApp()?.SetHostIgnoreReliability(h.mac || '', h.ip, next);
+        toast(next ? `Stopped reliability tracking for ${h.ip}` : `Resumed reliability tracking for ${h.ip}`, 2200);
+        break;
+      }
       case 'toggle-park':
         if (h.parked) {
           await getApp()?.SetHostParked(h.mac || '', h.ip, false, '', false);
@@ -4274,6 +4424,16 @@ function bindEvents() {
   el('nmCancelBtn')?.addEventListener('click', closeHostNoteModal);
   el('nmSaveBtn')?.addEventListener('click', saveHostNoteModal);
   el('nmRuleBtn')?.addEventListener('click', () => { const ip = noteModalIP; closeHostNoteModal(); if (ip) openHostRuleModal(ip); });
+
+  // Quick Mobile/HOP declutter filter toggle
+  el('hideTransientBtn')?.addEventListener('click', async () => {
+    state.settings.hideMobileAndHopping = !state.settings.hideMobileAndHopping;
+    renderTable();
+    toast(state.settings.hideMobileAndHopping
+      ? 'Hiding non-baseline mobile phones & HOP devices'
+      : 'Showing all mobile phones & HOP devices', 2200);
+    try { await getApp()?.SaveSettings(state.settings); } catch {}
+  });
 
   // TEMP (Parked) device controls
   el('showParkedBtn')?.addEventListener('click', async () => {
@@ -4521,6 +4681,9 @@ function bindEvents() {
           parked: h.parked ?? prev.parked,
           parkedNote: h.parkedNote || prev.parkedNote,
           notifyOnReturn: h.notifyOnReturn ?? prev.notifyOnReturn,
+          hopping: h.hopping ?? prev.hopping,
+          inBaseline: h.inBaseline ?? prev.inBaseline,
+          ignoreReliability: h.ignoreReliability ?? prev.ignoreReliability,
           sharedIp: h.sharedIp ?? prev.sharedIp,
           ipHistoryCount: h.ipHistoryCount || prev.ipHistoryCount,
           monitorState: h.monitorState || prev.monitorState,

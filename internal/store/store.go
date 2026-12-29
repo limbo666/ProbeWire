@@ -406,11 +406,66 @@ func (s *Store) SaveAnnotation(ann models.HostAnnotation) error {
 			ann.ParkedNote = prev.ParkedNote
 			ann.NotifyOnReturn = prev.NotifyOnReturn
 		}
+		if !ann.Hopping {
+			ann.Hopping = prev.Hopping
+		}
+		if !ann.IgnoreReliability {
+			ann.IgnoreReliability = prev.IgnoreReliability
+		}
 	}
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], ann.Key)
 	} else {
 		s.state.ProfileAnnotations[pid][ann.Key] = ann
+	}
+	return s.saveLocked()
+}
+
+// SetHostHopping marks or unmarks a device as a hopping/transient device (HOP — e.g. visitor
+// phones or laptops coming and going on DHCP) so Watch stays quiet and Set Baseline skips it.
+func (s *Store) SetHostHopping(mac, ip string, hopping bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileAnnotations[pid] == nil {
+		s.state.ProfileAnnotations[pid] = make(map[string]models.HostAnnotation)
+	}
+	key := HostKey(mac, ip)
+	if key == "" {
+		return nil
+	}
+	ann := s.state.ProfileAnnotations[pid][key]
+	ann.Key = key
+	ann.Hopping = hopping
+	ann.UpdatedAt = time.Now()
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+		delete(s.state.ProfileAnnotations[pid], key)
+	} else {
+		s.state.ProfileAnnotations[pid][key] = ann
+	}
+	return s.saveLocked()
+}
+
+// SetHostIgnoreReliability disables or re-enables Watch reliability tracking & % indicator for one device.
+func (s *Store) SetHostIgnoreReliability(mac, ip string, ignore bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileAnnotations[pid] == nil {
+		s.state.ProfileAnnotations[pid] = make(map[string]models.HostAnnotation)
+	}
+	key := HostKey(mac, ip)
+	if key == "" {
+		return nil
+	}
+	ann := s.state.ProfileAnnotations[pid][key]
+	ann.Key = key
+	ann.IgnoreReliability = ignore
+	ann.UpdatedAt = time.Now()
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+		delete(s.state.ProfileAnnotations[pid], key)
+	} else {
+		s.state.ProfileAnnotations[pid][key] = ann
 	}
 	return s.saveLocked()
 }
@@ -441,7 +496,7 @@ func (s *Store) SetHostParked(mac, ip string, parked bool, note string, notifyOn
 		ann.NotifyOnReturn = false
 	}
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], key)
 	} else {
 		s.state.ProfileAnnotations[pid][key] = ann
@@ -610,7 +665,7 @@ func (s *Store) SetHostUplink(mac, ip, parent, port string) error {
 	ann.UplinkParent = strings.TrimSpace(parent)
 	ann.UplinkPort = strings.TrimSpace(port)
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], key)
 	} else {
 		s.state.ProfileAnnotations[pid][key] = ann
@@ -680,6 +735,8 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 			h.Parked = ann.Parked
 			h.ParkedNote = ann.ParkedNote
 			h.NotifyOnReturn = ann.NotifyOnReturn
+			h.Hopping = ann.Hopping
+			h.IgnoreReliability = ann.IgnoreReliability
 			if strings.TrimSpace(h.Hostname) == "" && strings.TrimSpace(ann.ObservedName) != "" {
 				h.Hostname = ann.ObservedName
 				h.NameSource = "remembered"
@@ -801,6 +858,106 @@ func (s *Store) LoadBaseline(profileID string) (models.ScanSummary, bool) {
 	}
 	b.Hosts = append([]models.Host(nil), b.Hosts...)
 	return b, true
+}
+
+// BaselineKeySet returns normalized HostKey entries present in the profile's authoritative Baseline.
+func (s *Store) BaselineKeySet(profileID string) map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	b, ok := s.state.Baselines[profileID]
+	if !ok || len(b.Hosts) == 0 {
+		return nil
+	}
+	keys := make(map[string]bool, len(b.Hosts))
+	for _, h := range b.Hosts {
+		k := HostKey(h.MAC, h.IP)
+		if k != "" {
+			keys[k] = true
+		}
+	}
+	return keys
+}
+
+// IsHostInBaseline checks whether a host (matched by normalized MAC, or IP when no MAC) is in Baseline.
+func (s *Store) IsHostInBaseline(profileID, mac, ip string) bool {
+	keys := s.BaselineKeySet(profileID)
+	if len(keys) == 0 {
+		return false
+	}
+	return keys[HostKey(mac, ip)]
+}
+
+// AddHostToBaseline incrementally inserts or updates a single device in the profile's Baseline
+// without replacing other baseline devices.
+func (s *Store) AddHostToBaseline(profileID string, h models.Host) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	if s.state.Baselines == nil {
+		s.state.Baselines = make(map[string]models.ScanSummary)
+	}
+	key := HostKey(h.MAC, h.IP)
+	if key == "" {
+		return fmt.Errorf("invalid host key")
+	}
+	h.InBaseline = true
+	h.Hopping = false
+	h.Parked = false
+	h.MonitorState = "baseline"
+	h.MissedCount = 0
+	h.LastChange = ""
+
+	b := s.state.Baselines[profileID]
+	replaced := false
+	for i := range b.Hosts {
+		if HostKey(b.Hosts[i].MAC, b.Hosts[i].IP) == key {
+			b.Hosts[i] = h
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		b.Hosts = append(b.Hosts, h)
+	}
+	b.FoundHosts = len(b.Hosts)
+	if b.FinishedAt.IsZero() {
+		b.FinishedAt = time.Now()
+	}
+	s.state.Baselines[profileID] = b
+	return s.saveLocked()
+}
+
+// RemoveHostFromBaseline removes a single device from the profile's Baseline without affecting others.
+func (s *Store) RemoveHostFromBaseline(profileID, mac, ip string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if profileID == "" {
+		profileID = s.activeProfileLocked()
+	}
+	b, ok := s.state.Baselines[profileID]
+	if !ok || len(b.Hosts) == 0 {
+		return nil
+	}
+	target := HostKey(mac, ip)
+	next := make([]models.Host, 0, len(b.Hosts))
+	for _, h := range b.Hosts {
+		if HostKey(h.MAC, h.IP) != target {
+			next = append(next, h)
+		}
+	}
+	if len(next) == 0 {
+		delete(s.state.Baselines, profileID)
+	} else {
+		b.Hosts = next
+		b.FoundHosts = len(next)
+		s.state.Baselines[profileID] = b
+	}
+	return s.saveLocked()
 }
 
 // SaveNamedSnapshot stores an on-demand named snapshot for targeted comparison against Baseline

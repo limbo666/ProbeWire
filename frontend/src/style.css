@@ -1856,6 +1856,74 @@ html[data-density="normal"] .data-grid tbody td {
   }
 }
 
+/* Baseline verified checkbox column */
+.col-base {
+  width: 34px;
+  text-align: center !important;
+  padding-left: 2px !important;
+  padding-right: 2px !important;
+}
+.base-cell {
+  text-align: center;
+  padding: 2px !important;
+}
+.base-chk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.base-chk-btn:hover {
+  border-color: var(--accent);
+}
+.base-chk-btn.is-checked {
+  background: rgba(46, 160, 67, 0.2);
+  border-color: #3fb950;
+  color: #3fb950;
+}
+[data-theme="light"] .base-chk-btn.is-checked {
+  background: rgba(26, 127, 55, 0.14);
+  border-color: #1a7f37;
+  color: #1a7f37;
+}
+
+/* Hopping / transient device state */
+.state-hopping {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+[data-theme="light"] .state-hopping {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+}
+tr.row-hopping td {
+  opacity: 0.78;
+}
+
+#hideTransientBtn.is-active {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+[data-theme="light"] #hideTransientBtn.is-active {
+  border-color: #0284c7;
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
 /* Color grouping column, swatches, picker popover, and Preferences window */
 .col-color {
   width: 52px;
@@ -3338,11 +3406,14 @@ tr.row-parked td {
   top: 0;
   overflow: visible;
 }
+#view-monitor .data-grid {
+  table-layout: fixed;
+}
 #view-monitor .data-grid.has-col-widths {
   table-layout: fixed;
 }
-#view-monitor .data-grid.has-col-widths td,
-#view-monitor .data-grid.has-col-widths th {
+#view-monitor .data-grid td,
+#view-monitor .data-grid th {
   overflow: hidden;
   text-overflow: ellipsis;
 }

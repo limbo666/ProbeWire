@@ -2,6 +2,20 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.3.3] - 2026-12-29
+### Added & Improved
+- **Incremental Baseline (`✓` Column) & Hopping / Transient Devices (`HOP`):**
+  - Added a compact centered **`✓`** column right beside `State` in Monitor showing which devices belong to the active profile's authoritative Baseline. Click any cell (or use **Right-Click → Add/Remove from Baseline** / **Inspector**) to add or remove *just that device* without replacing the whole Baseline. Sortable, toggleable in **`Columns ▾`**, and filterable in **`Filters ▾`** (*Baseline only* / *Not in baseline*).
+  - Added **`HOP` (Hopping / Transient)** device tagging (**Right-Click → Mark as Hopping (Transient)** or **Inspector**). `HOP` devices (e.g. visitor phones, colleagues' laptops moving in/out on DHCP) stay quiet during Watch Mode (zero `NEW_HOST`, `HOST_MISSING`, or `HOST_OFFLINE` spam, no reliability drop) and are skipped by **Set Baseline**.
+  - CLI (`probewire-cli scan`) now prints `[BASE]` and `[HOP]` tags alongside `[TEMP]`, `[TEST:N]`, and `[HIST:N]`.
+- **Quick `Hide Mobile/HOP` Declutter Filter:**
+  - Added a persistent one-click **`Hide Mobile/HOP`** toggle button in the Monitor filter bar to hide `mobile` devices (unless explicitly verified in Baseline) and `HOP` transient devices, showing the hidden count.
+- **Stable Columns While Scanning & Watching:**
+  - Kept the Monitor table on fixed layout (`table-layout: fixed`) with sensible default column widths (`DEFAULT_COL_WIDTHS`) from the first host onward so columns no longer jump or shift as hostnames, vendors, and banners stream in (still drag-resizable and persisted in `columnWidths`).
+  - Locked **`Subnet`** column visibility during active sweeps (based on multi-target spec or pre-scan state) so it never pops in mid-scan, while keeping **`Rel.`** dynamic after Watch collects enough sweeps.
+- **Per-Device Reliability Reset & Stop Tracking:**
+  - Right-click any host (or use **`Reset` / `Stop` / `Resume`** links inside the Inspector's **Reliability** row) to clear a device's accumulated Watch reliability counters (`0/0`) or persistently disable its reliability tracking (`OFF` in the `Rel.` column). Both context-menu actions are toggleable in **Options → General → Right-Click Menu Items**.
+
 ## [1.3.2] - 2026-12-28
 ### Stability & Options Cleanup
 - Fixed keep-alive HTTP socket leak inside SSDP/UPnP discovery (`ssdp.go`, `upnp.go`) by setting `DisableKeepAlives: true` and `defer tr.CloseIdleConnections()`.

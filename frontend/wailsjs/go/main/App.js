@@ -310,6 +310,10 @@ export function ResetBaseline() {
   return window['go']['main']['App']['ResetBaseline']();
 }
 
+export function ResetHostReliability(arg1, arg2) {
+  return window['go']['main']['App']['ResetHostReliability'](arg1, arg2);
+}
+
 export function RunCustomCommand(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['RunCustomCommand'](arg1, arg2, arg3, arg4);
 }
@@ -364,6 +368,18 @@ export function SetFingerprintAutoMatch(arg1) {
 
 export function SetFingerprintKeep(arg1, arg2) {
   return window['go']['main']['App']['SetFingerprintKeep'](arg1, arg2);
+}
+
+export function SetHostHopping(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetHostHopping'](arg1, arg2, arg3);
+}
+
+export function SetHostIgnoreReliability(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetHostIgnoreReliability'](arg1, arg2, arg3);
+}
+
+export function SetHostInBaseline(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetHostInBaseline'](arg1, arg2, arg3);
 }
 
 export function SetHostParked(arg1, arg2, arg3, arg4, arg5) {

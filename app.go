@@ -178,6 +178,13 @@ func (a *App) saveMainWindowBounds(ctx context.Context) {
 	_ = a.engine.SaveSettings(s)
 }
 
+func (a *App) applyBaselineFlags(pid string, hosts []models.Host) {
+	keys := a.engine.Store.BaselineKeySet(pid)
+	for i := range hosts {
+		hosts[i].InBaseline = keys[storeKey(hosts[i].MAC, hosts[i].IP)]
+	}
+}
+
 func (a *App) restoreActiveProfileSession() {
 	settings := a.engine.GetSettings()
 	pid := settings.ActiveProfileID
@@ -209,6 +216,7 @@ func (a *App) restoreActiveProfileSession() {
 				h.TypeConfidence = conf
 				h.TypeReason = reason
 			}
+			a.applyBaselineFlags(pid, snap.Hosts)
 			evs := a.engine.Store.LoadEvents(pid)
 			a.tracker.Restore(snap.Hosts, evs)
 			a.mu.Lock()
@@ -290,8 +298,9 @@ func (a *App) ConvertCurrentToNewProfile(p models.NetworkProfile, copyAnnotation
 		if setBaseline {
 			var online []models.Host
 			for _, h := range cur.Hosts {
-				if !h.Parked && h.MonitorState != "offline" {
+				if !h.Parked && !h.Hopping && h.MonitorState != "offline" {
 					h.MonitorState = "baseline"
+					h.InBaseline = true
 					h.MissedCount = 0
 					h.LastChange = ""
 					online = append(online, h)
@@ -839,6 +848,7 @@ func (a *App) runSingleSweep(ctx context.Context, cfg models.ScanConfig, streamP
 			merged[i].IPHistoryCount = len(rec.History)
 		}
 	}
+	a.applyBaselineFlags(a.engine.GetSettings().ActiveProfileID, merged)
 	summary.Hosts = merged
 	summary.FoundHosts = len(merged)
 
@@ -1019,12 +1029,21 @@ func (a *App) ResetBaseline() {
 	a.mu.Lock()
 	base := a.lastScan
 	var online []models.Host
-	for _, h := range a.lastScan.Hosts {
-		if !h.Parked && h.MonitorState != "offline" {
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if !h.Parked && !h.Hopping && h.MonitorState != "offline" {
 			h.MonitorState = "baseline"
+			h.InBaseline = true
 			h.MissedCount = 0
 			h.LastChange = ""
-			online = append(online, h)
+			online = append(online, *h)
+		} else {
+			h.InBaseline = false
+			if h.Parked {
+				h.MonitorState = "parked"
+			} else if h.Hopping {
+				h.MonitorState = "hopping"
+			}
 		}
 	}
 	base.Hosts = online
@@ -1035,6 +1054,186 @@ func (a *App) ResetBaseline() {
 		_ = a.engine.Store.SaveBaseline(pid, base)
 	}
 	a.emitMonitorStatus()
+}
+
+// SetHostHopping marks or unmarks a device as hopping/transient (HOP) in the active profile.
+// Marking a host HOP clears its Baseline membership so transient devices never pollute the Baseline.
+func (a *App) SetHostHopping(mac, ip string, hopping bool) error {
+	if err := a.engine.Store.SetHostHopping(mac, ip, hopping); err != nil {
+		return err
+	}
+	pid := a.engine.GetSettings().ActiveProfileID
+	if hopping {
+		_ = a.engine.Store.RemoveHostFromBaseline(pid, mac, ip)
+	}
+	a.tracker.SetHostHopping(mac, ip, hopping)
+	var updated *models.Host
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+			h.Hopping = hopping
+			if hopping {
+				h.InBaseline = false
+				h.MonitorState = "hopping"
+				if h.Online {
+					h.LastChange = "Hopping (online)"
+				} else {
+					h.LastChange = "Hopping (away)"
+				}
+			} else if h.MonitorState == "hopping" {
+				if h.Online {
+					h.MonitorState = "online"
+				} else {
+					h.MonitorState = "offline"
+				}
+				h.LastChange = ""
+			}
+			cp := *h
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(pid, a.lastScan)
+	}
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	a.emitMonitorStatus()
+	return nil
+}
+
+// ResetHostReliability clears Watch reliability stats for a single device so it starts collecting fresh.
+func (a *App) ResetHostReliability(mac, ip string) error {
+	a.tracker.ResetHostReliability(mac, ip)
+	var updated *models.Host
+	pid := a.engine.GetSettings().ActiveProfileID
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+			h.WatchSeen = 0
+			h.WatchTotal = 0
+			h.ReliabilityPct = 0
+			h.ReliabilityLabel = ""
+			cp := *h
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(pid, a.lastScan)
+	}
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	return nil
+}
+
+// SetHostIgnoreReliability disables or re-enables Watch reliability tracking & indicator for one device.
+func (a *App) SetHostIgnoreReliability(mac, ip string, ignore bool) error {
+	if err := a.engine.Store.SetHostIgnoreReliability(mac, ip, ignore); err != nil {
+		return err
+	}
+	a.tracker.SetHostIgnoreReliability(mac, ip, ignore)
+	var updated *models.Host
+	pid := a.engine.GetSettings().ActiveProfileID
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+			h.IgnoreReliability = ignore
+			if ignore {
+				h.WatchSeen = 0
+				h.WatchTotal = 0
+				h.ReliabilityPct = 0
+				h.ReliabilityLabel = ""
+			}
+			cp := *h
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(pid, a.lastScan)
+	}
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	return nil
+}
+
+// SetHostInBaseline incrementally adds or removes a single host in the active profile's Baseline
+// without replacing other baseline devices.
+func (a *App) SetHostInBaseline(mac, ip string, inBase bool) error {
+	pid := a.engine.GetSettings().ActiveProfileID
+	var target models.Host
+	var updated *models.Host
+	found := false
+
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+			target = *h
+			found = true
+			break
+		}
+	}
+	a.mu.Unlock()
+
+	if inBase {
+		if !found {
+			target = models.Host{IP: ip, MAC: mac, Online: true}
+		}
+		if err := a.engine.Store.AddHostToBaseline(pid, target); err != nil {
+			return err
+		}
+		if target.Hopping {
+			_ = a.engine.Store.SetHostHopping(mac, ip, false)
+		}
+	} else {
+		if err := a.engine.Store.RemoveHostFromBaseline(pid, mac, ip); err != nil {
+			return err
+		}
+	}
+	a.tracker.SetHostInBaseline(mac, ip, inBase)
+
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+			h.InBaseline = inBase
+			if inBase {
+				h.Hopping = false
+				h.MonitorState = "baseline"
+				h.MissedCount = 0
+				h.LastChange = ""
+			} else if h.MonitorState == "baseline" {
+				if h.Online {
+					h.MonitorState = "online"
+				} else {
+					h.MonitorState = "offline"
+				}
+			}
+			cp := *h
+			updated = &cp
+			break
+		}
+	}
+	a.mu.Unlock()
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(pid, a.lastScan)
+	}
+	if updated != nil && a.ctx != nil {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", *updated)
+	}
+	a.emitMonitorStatus()
+	return nil
 }
 
 // GetBaselineMeta returns lightweight metadata for the active profile's saved Baseline.
@@ -1126,6 +1325,7 @@ func (a *App) PromoteSnapshotToBaseline(snapID string) error {
 	for i := range promoted.Hosts {
 		a.engine.Store.ApplyAnnotation(&promoted.Hosts[i])
 		promoted.Hosts[i].MonitorState = "baseline"
+		promoted.Hosts[i].InBaseline = true
 		promoted.Hosts[i].MissedCount = 0
 		promoted.Hosts[i].LastChange = ""
 	}
@@ -1511,7 +1711,7 @@ func (a *App) OpenSSH(ip string) error {
 }
 
 func storeKey(mac, ip string) string {
-	m := strings.ToUpper(strings.TrimSpace(mac))
+	m := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(mac), "-", ":"))
 	if m != "" && m != "00:00:00:00:00:00" {
 		return "mac:" + m
 	}

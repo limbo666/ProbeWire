@@ -327,3 +327,118 @@ func TestSharedIPSwapEmitsInfoNotAlert(t *testing.T) {
 		t.Fatalf("expected IP_DEVICE_SWAP info event, got %+v", evs)
 	}
 }
+
+func TestHoppingDeviceQuietAndSkippedInResetBaseline(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.GraceCycles = 1
+	cfg.TrackMissing = true
+	tr := NewTracker(cfg)
+	now := time.Now()
+
+	// Initial baseline with .1 (router) and .50 (visitor phone already flagged HOP).
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.50", MAC: "AA:00:00:00:00:50", Hopping: true},
+		},
+	})
+	// Cycle 2: .50 disappears -> MUST stay hopping, NOT offline/missing, zero events!
+	merged, evs := tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(30 * time.Second),
+		Hosts:      []models.Host{{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"}},
+	})
+	if len(evs) != 0 {
+		t.Fatalf("expected zero offline/missing events for HOP host, got %+v", evs)
+	}
+	var hop models.Host
+	for _, h := range merged {
+		if h.IP == "192.168.1.50" {
+			hop = h
+		}
+	}
+	if hop.MonitorState != "hopping" || hop.MissedCount != 0 {
+		t.Fatalf("expected hopping state with 0 missed, got %+v", hop)
+	}
+	// Cycle 3: .50 comes back -> still quiet (no HOST_ONLINE spam).
+	_, evs = tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(60 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.50", MAC: "AA:00:00:00:00:50", Hopping: true},
+		},
+	})
+	if len(evs) != 0 {
+		t.Fatalf("expected zero return events for HOP host, got %+v", evs)
+	}
+	// Cycle 4: brand-new pre-marked HOP host joins -> zero NEW_HOST alert.
+	_, evs = tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(90 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.50", MAC: "AA:00:00:00:00:50", Hopping: true},
+			{IP: "192.168.1.60", MAC: "AA:00:00:00:00:60", Hopping: true},
+		},
+	})
+	if len(evs) != 0 {
+		t.Fatalf("expected zero NEW_HOST events for HOP host, got %+v", evs)
+	}
+	// ResetBaseline skips HOP hosts (.50 and .60 stay InBaseline=false, .1 becomes InBaseline=true).
+	tr.ResetBaseline()
+	st := tr.Status(true, false, 0)
+	if !st.BaselineSet {
+		t.Fatalf("expected BaselineSet true")
+	}
+	for _, h := range tr.hosts {
+		if h.IP == "192.168.1.1" && (!h.InBaseline || h.MonitorState != "baseline") {
+			t.Fatalf("expected .1 in baseline, got %+v", h)
+		}
+		if (h.IP == "192.168.1.50" || h.IP == "192.168.1.60") && (h.InBaseline || h.MonitorState != "hopping") {
+			t.Fatalf("expected HOP host %s skipped from baseline, got %+v", h.IP, h)
+		}
+	}
+}
+
+func TestResetAndStopReliabilityPerDevice(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.MinReliableRuns = 3
+	tr := NewTracker(cfg)
+	now := time.Now()
+	host := models.Host{IP: "192.168.1.70", MAC: "AA:00:00:00:00:70"}
+	for i := 0; i < 4; i++ {
+		tr.Apply(models.ScanSummary{
+			FinishedAt: now.Add(time.Duration(i) * 30 * time.Second),
+			Hosts:      []models.Host{host},
+		})
+	}
+	if tr.hosts["mac:AA:00:00:00:00:70"].ReliabilityLabel != "stable" {
+		t.Fatalf("expected stable after 4 runs")
+	}
+	tr.ResetHostReliability(host.MAC, host.IP)
+	after := tr.hosts["mac:AA:00:00:00:00:70"]
+	if after.WatchSeen != 0 || after.WatchTotal != 0 || after.ReliabilityLabel != "" {
+		t.Fatalf("expected reliability cleared after reset, got %+v", after)
+	}
+	tr.SetHostIgnoreReliability(host.MAC, host.IP, true)
+	for i := 0; i < 5; i++ {
+		tr.Apply(models.ScanSummary{
+			FinishedAt: now.Add(time.Duration(i+10) * 30 * time.Second),
+			Hosts:      []models.Host{host},
+		})
+	}
+	stopped := tr.hosts["mac:AA:00:00:00:00:70"]
+	if !stopped.IgnoreReliability || stopped.WatchTotal != 0 || stopped.ReliabilityLabel != "" {
+		t.Fatalf("expected reliability staying blank while stopped, got %+v", stopped)
+	}
+	tr.SetHostIgnoreReliability(host.MAC, host.IP, false)
+	for i := 0; i < 3; i++ {
+		tr.Apply(models.ScanSummary{
+			FinishedAt: now.Add(time.Duration(i+20) * 30 * time.Second),
+			Hosts:      []models.Host{host},
+		})
+	}
+	resumed := tr.hosts["mac:AA:00:00:00:00:70"]
+	if resumed.IgnoreReliability || resumed.ReliabilityLabel != "stable" {
+		t.Fatalf("expected reliability resumed and stable, got %+v", resumed)
+	}
+}
