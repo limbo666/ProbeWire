@@ -2,6 +2,10 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.3.5] - 2026-12-29
+### Fixed
+- **Baseline Host Retention Guarantee:** devices enrolled in the active profile's Baseline (`InBaseline = true`) are now never dropped from the Monitor list after missed Scan or Watch cycles — even if **`Keep offline rows`** is turned off (`monitor.go`) or `monStatus.baselineSet` hasn't refreshed before clicking **Scan** (`main.js`). Covered by `TestBaselineHostNeverDroppedWhenOffline`.
+
 ## [1.3.4] - 2026-12-29
 ### Added & Improved
 - **On-Demand Online MAC Vendor Cross-Reference (`Check MAC Vendor Online…`):**

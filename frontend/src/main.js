@@ -2675,7 +2675,8 @@ async function startScan() {
   const cfg = readScanConfig();
   if (!cfg.targets) return toast('Enter a target CIDR or range first', 2500);
   switchTab('monitor');
-  if (!state.monStatus.baselineSet) state.hosts.clear();
+  const hasBaseline = state.monStatus.baselineSet || Array.from(state.hosts.values()).some((h) => !!h.inBaseline);
+  if (!hasBaseline) state.hosts.clear();
   state.lastSummary = null;
   state.reportSource = 'none';
   state.reportAt = 0;

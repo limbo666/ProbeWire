@@ -205,7 +205,7 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 	if summary.Cancelled {
 		merged := make([]models.Host, 0, len(t.hosts))
 		for _, h := range t.hosts {
-			if h.MonitorState == "offline" && !t.cfg.KeepOfflineRows {
+			if h.MonitorState == "offline" && !t.cfg.KeepOfflineRows && !h.InBaseline {
 				continue
 			}
 			merged = append(merged, h)
@@ -572,10 +572,10 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 
 	t.rebuildIPMapLocked()
 
-	// Build sorted merged host list.
+	// Build sorted merged host list (never drop hosts enrolled in Baseline even if KeepOfflineRows is false).
 	merged := make([]models.Host, 0, len(t.hosts))
 	for _, h := range t.hosts {
-		if h.MonitorState == "offline" && !t.cfg.KeepOfflineRows {
+		if h.MonitorState == "offline" && !t.cfg.KeepOfflineRows && !h.InBaseline {
 			continue
 		}
 		merged = append(merged, h)

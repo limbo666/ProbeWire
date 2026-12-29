@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$Version = "1.3.4"
+$Version = "1.3.5"
 $BuildDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 $Commit = "dev"
 if (Get-Command git -ErrorAction SilentlyContinue) {

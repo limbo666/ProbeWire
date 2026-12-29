@@ -456,3 +456,55 @@ func TestResetAndStopReliabilityPerDevice(t *testing.T) {
 		t.Fatalf("expected reliability resumed and stable, got %+v", resumed)
 	}
 }
+
+func TestBaselineHostNeverDroppedWhenOffline(t *testing.T) {
+	cfg := models.DefaultMonitorConfig()
+	cfg.GraceCycles = 1
+	cfg.KeepOfflineRows = false // Even with KeepOfflineRows OFF, baseline devices must remain visible!
+	tr := NewTracker(cfg)
+	now := time.Now()
+
+	// Cycle 1: .1 (baseline) and .2 (added as non-baseline later)
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now,
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.2", MAC: "AA:00:00:00:00:02"},
+		},
+	})
+	tr.SetHostInBaseline("AA:00:00:00:00:02", "192.168.1.2", false)
+
+	// Cycle 2: .3 joins (not in baseline)
+	tr.Apply(models.ScanSummary{
+		FinishedAt: now.Add(30 * time.Second),
+		Hosts: []models.Host{
+			{IP: "192.168.1.1", MAC: "AA:00:00:00:00:01"},
+			{IP: "192.168.1.2", MAC: "AA:00:00:00:00:02"},
+			{IP: "192.168.1.3", MAC: "AA:00:00:00:00:03"},
+		},
+	})
+
+	// Cycles 3..7: ONLY .1 responds — .2 (non-baseline) and .3 (non-baseline) disappear,
+	// while .1 (baseline) stays. Now test .1 also going offline across 5 cycles!
+	var merged []models.Host
+	for i := 0; i < 5; i++ {
+		merged, _ = tr.Apply(models.ScanSummary{
+			FinishedAt: now.Add(time.Duration(60+i*30) * time.Second),
+			Hosts:      []models.Host{},
+		})
+	}
+	foundBase := false
+	for _, h := range merged {
+		if h.IP == "192.168.1.1" {
+			foundBase = true
+			if !h.InBaseline || h.MonitorState != "offline" {
+				t.Fatalf("expected baseline host .1 kept as offline, got %+v", h)
+			}
+		} else {
+			t.Errorf("expected non-baseline offline host %s dropped when KeepOfflineRows=false, got %+v", h.IP, h)
+		}
+	}
+	if !foundBase {
+		t.Fatalf("baseline host .1 was dropped after missed cycles! merged=%+v", merged)
+	}
+}
