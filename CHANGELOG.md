@@ -2,6 +2,20 @@
 
 All notable changes to **probewire** will be documented in this file.
 
+## [1.3.4] - 2026-12-29
+### Added & Improved
+- **On-Demand Online MAC Vendor Cross-Reference (`Check MAC Vendor Online…`):**
+  - Strictly manual per-host right-click command (and Inspector **`Check Online`** link) — never sends MAC addresses online automatically during scans or Watch Mode.
+  - Queries **`api.maclookup.app`** (company, block type `MA-L`/`MA-M`/`MA-S`, country & updated date) and **`api.macvendors.com`** concurrently with 5s timeouts and zero keep-alive socket leaks.
+  - Opens a compact comparison modal when online registries differ from local IEEE OUI, letting you keep Local, select an Online vendor, or enter a custom name. Saved as persistent **`VendorOverride`** (`*` marker + **`CUSTOM`** badge + **`Revert to Auto`**), re-classifying device type automatically.
+  - Added `--online` flag to CLI: **`probewire-cli oui <MAC> --online`**.
+  - Toggleable in **Options → General → Right-Click Menu Items** (`check-vendor`).
+- **Instant Baseline Checkmark Feedback:**
+  - Extracted optimistic UI helpers for toggling **`✓` Baseline**, **`HOP`**, **`Reset Reliability`**, and **`Stop/Resume Reliability`** so checkmarks and badges flip immediately on click (including during active scans), rolling back cleanly on error.
+  - Fixed `app.SetHostInBaseline` to match via normalized `storeKey` / IP fallback so `host:updated` always fires regardless of MAC formatting.
+### Fixed
+- **Less Noisy `CHANGED` Indicator:** TCP port opens/closes (`PORT_OPENED` / `PORT_CLOSED`) still record inside **Events** when Track Port Changes is on, but no longer mark hosts **`CHANGED`** in the Monitor grid. **`CHANGED`** is now reserved strictly for **`IP_CHANGED`** and **`DUP_MAC`**.
+
 ## [1.3.3] - 2026-12-29
 ### Added & Improved
 - **Incremental Baseline (`✓` Column) & Hopping / Transient Devices (`HOP`):**

@@ -1105,6 +1105,69 @@ func (a *App) SetHostHopping(mac, ip string, hopping bool) error {
 	return nil
 }
 
+// CheckMACVendorOnline cross-references a single host's MAC address against online registries.
+// Only invoked on explicit user right-click command (never automatically during scans).
+func (a *App) CheckMACVendorOnline(mac, localVendor string) fingerprint.VendorCrossCheck {
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return fingerprint.CheckVendorOnline(ctx, mac, localVendor)
+}
+
+// SetHostVendorOverride saves a user-confirmed hardware vendor name for one device
+// (or passes empty string to revert to embedded IEEE OUI lookup) and re-classifies its device type.
+func (a *App) SetHostVendorOverride(mac, ip, vendor string) (models.Host, error) {
+	vendor = strings.TrimSpace(vendor)
+	if err := a.engine.Store.SetHostVendorOverride(mac, ip, vendor); err != nil {
+		return models.Host{}, err
+	}
+	targetKey := storeKey(mac, ip)
+	pid := a.engine.GetSettings().ActiveProfileID
+	var updated models.Host
+	found := false
+
+	a.mu.Lock()
+	for i := range a.lastScan.Hosts {
+		h := &a.lastScan.Hosts[i]
+		if storeKey(h.MAC, h.IP) == targetKey || (ip != "" && h.IP == ip) {
+			h.VendorOverride = vendor
+			if vendor == "" {
+				v, r := fingerprint.LookupVendor(h.MAC)
+				h.Vendor = v
+				h.RandomizedMAC = r
+			} else {
+				h.Vendor = vendor
+			}
+			dt, conf, reason := fingerprint.ClassifyHost(h)
+			h.DeviceType = dt
+			h.TypeConfidence = conf
+			h.TypeReason = reason
+			updated = *h
+			found = true
+			break
+		}
+	}
+	a.mu.Unlock()
+
+	if !found {
+		updated = models.Host{IP: ip, MAC: mac, VendorOverride: vendor}
+		if vendor == "" {
+			updated.Vendor, updated.RandomizedMAC = fingerprint.LookupVendor(mac)
+		} else {
+			updated.Vendor = vendor
+		}
+	}
+	a.tracker.UpsertHost(updated)
+	if a.engine.GetSettings().PersistResults && len(a.lastScan.Hosts) > 0 {
+		_ = a.engine.Store.SaveSnapshot(pid, a.lastScan)
+	}
+	if a.ctx != nil && found {
+		wailsRuntime.EventsEmit(a.ctx, "host:updated", updated)
+	}
+	return updated, nil
+}
+
 // ResetHostReliability clears Watch reliability stats for a single device so it starts collecting fresh.
 func (a *App) ResetHostReliability(mac, ip string) error {
 	a.tracker.ResetHostReliability(mac, ip)
@@ -1171,6 +1234,7 @@ func (a *App) SetHostIgnoreReliability(mac, ip string, ignore bool) error {
 // without replacing other baseline devices.
 func (a *App) SetHostInBaseline(mac, ip string, inBase bool) error {
 	pid := a.engine.GetSettings().ActiveProfileID
+	targetKey := storeKey(mac, ip)
 	var target models.Host
 	var updated *models.Host
 	found := false
@@ -1178,7 +1242,7 @@ func (a *App) SetHostInBaseline(mac, ip string, inBase bool) error {
 	a.mu.Lock()
 	for i := range a.lastScan.Hosts {
 		h := &a.lastScan.Hosts[i]
-		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+		if storeKey(h.MAC, h.IP) == targetKey || (ip != "" && h.IP == ip) {
 			target = *h
 			found = true
 			break
@@ -1206,7 +1270,7 @@ func (a *App) SetHostInBaseline(mac, ip string, inBase bool) error {
 	a.mu.Lock()
 	for i := range a.lastScan.Hosts {
 		h := &a.lastScan.Hosts[i]
-		if h.IP == ip && (mac == "" || strings.EqualFold(h.MAC, mac)) {
+		if storeKey(h.MAC, h.IP) == targetKey || (ip != "" && h.IP == ip) {
 			h.InBaseline = inBase
 			if inBase {
 				h.Hopping = false

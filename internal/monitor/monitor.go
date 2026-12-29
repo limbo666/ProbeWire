@@ -433,9 +433,7 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 		if !firstBaseline && t.cfg.TrackPorts && !prev.Probing {
 			opened, closed := diffPorts(prev.OpenPorts, incoming.OpenPorts)
 			if len(opened) > 0 {
-				changed = true
 				pStr := joinInts(opened)
-				changeNotes = append(changeNotes, "+"+pStr)
 				record(models.ChangeEvent{
 					Type:     "PORT_OPENED",
 					Severity: "warn",
@@ -449,9 +447,7 @@ func (t *Tracker) Apply(summary models.ScanSummary) ([]models.Host, []models.Cha
 				})
 			}
 			if len(closed) > 0 {
-				changed = true
 				pStr := joinInts(closed)
-				changeNotes = append(changeNotes, "-"+pStr)
 				record(models.ChangeEvent{
 					Type:     "PORT_CLOSED",
 					Severity: "info",
@@ -874,6 +870,10 @@ func (t *Tracker) UpsertHost(updated models.Host) {
 			updated.Hopping = h.Hopping
 			updated.InBaseline = h.InBaseline
 			updated.IgnoreReliability = h.IgnoreReliability
+			if updated.VendorOverride == "" && h.VendorOverride != "" {
+				updated.VendorOverride = h.VendorOverride
+				updated.Vendor = h.Vendor
+			}
 			t.hosts[k] = updated
 			t.rebuildIPMapLocked()
 			return

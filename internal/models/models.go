@@ -84,7 +84,8 @@ type Host struct {
 	Group        string `json:"group,omitempty"` // trusted, guest, iot, watchlist, ""
 	Color        string `json:"color,omitempty"` // "", red, amber, green, blue, purple, cyan, gray
 	TypeOverride string `json:"typeOverride,omitempty"`
-	ObservedName   string `json:"observedName,omitempty"`
+	VendorOverride    string `json:"vendorOverride,omitempty"`
+	ObservedName      string `json:"observedName,omitempty"`
 	NameSource     string `json:"nameSource,omitempty"` // dns, gw-dns, mdns, netbios, ssdp, wsd, llmnr, remembered
 	UplinkParent   string `json:"uplinkParent,omitempty"`
 	UplinkPort     string `json:"uplinkPort,omitempty"`
@@ -106,7 +107,8 @@ type HostAnnotation struct {
 	Group          string    `json:"group"`
 	Color          string    `json:"color"`
 	TypeOverride   string    `json:"typeOverride"`
-	ObservedName   string    `json:"observedName,omitempty"`
+	VendorOverride    string    `json:"vendorOverride,omitempty"`
+	ObservedName      string    `json:"observedName,omitempty"`
 	UplinkParent   string    `json:"uplinkParent,omitempty"`
 	UplinkPort     string    `json:"uplinkPort,omitempty"`
 	Parked         bool      `json:"parked,omitempty"`

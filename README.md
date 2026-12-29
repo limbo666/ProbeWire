@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.3.3-0e639c" alt="Version 1.3.3" />
+  <img src="https://img.shields.io/badge/version-1.3.4-0e639c" alt="Version 1.3.4" />
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f6feb" alt="Windows x64" />
   <img src="https://img.shields.io/badge/license-Apache%202.0-2ea043" alt="Apache License 2.0" />
   <img src="https://img.shields.io/badge/built%20with-Go%20%2B%20Wails-555555" alt="Go + Wails" />
@@ -41,7 +41,13 @@
 
 ---
 
-## Key Features (v1.3.3)
+## Key Features (v1.3.4)
+
+- **On-Demand Online MAC Vendor Cross-Reference (`Check MAC Vendor Online…`):** strictly manual right-click command (and Inspector **`Check Online`** link) comparing your embedded IEEE OUI vendor against **`maclookup.app`** and **`macvendors.com`**, prompting you which name to keep when different (persisted as `VendorOverride`, with **`Revert to Auto`**). CLI: `probewire-cli oui <MAC> --online`.
+- **Instant Optimistic `✓` Baseline Feedback:** clicking **`✓`** (or right-click / Inspector baseline, `HOP`, and reliability toggles) updates the checkmark and badge immediately — even mid-scan.
+- **Calmer `CHANGED` State:** TCP port opens/closes still log in **Events**, but **`CHANGED`** is now reserved strictly for **`IP_CHANGED`** and **`DUP_MAC`** (eliminating single-sweep port-timeout noise).
+
+### Previously in v1.3.3
 
 - **Incremental Baseline (`✓` Column) & Hopping / Transient Devices (`HOP`):**
   - Click any row's **`✓`** cell (or **Right-click → Add/Remove from Baseline**) to add or remove *just that device* in the active profile's Baseline without overwriting the rest. Sortable, toggleable in **`Columns ▾`**, and filterable in **`Filters ▾`** (*Baseline only* / *Not in baseline*).

@@ -393,6 +393,9 @@ func (s *Store) SaveAnnotation(ann models.HostAnnotation) error {
 	}
 	ann.UpdatedAt = time.Now()
 	if prev, ok := s.state.ProfileAnnotations[pid][ann.Key]; ok {
+		if ann.VendorOverride == "" {
+			ann.VendorOverride = prev.VendorOverride
+		}
 		if ann.ObservedName == "" {
 			ann.ObservedName = prev.ObservedName
 		}
@@ -413,7 +416,7 @@ func (s *Store) SaveAnnotation(ann models.HostAnnotation) error {
 			ann.IgnoreReliability = prev.IgnoreReliability
 		}
 	}
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.VendorOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], ann.Key)
 	} else {
 		s.state.ProfileAnnotations[pid][ann.Key] = ann
@@ -438,7 +441,7 @@ func (s *Store) SetHostHopping(mac, ip string, hopping bool) error {
 	ann.Key = key
 	ann.Hopping = hopping
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.VendorOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], key)
 	} else {
 		s.state.ProfileAnnotations[pid][key] = ann
@@ -462,7 +465,32 @@ func (s *Store) SetHostIgnoreReliability(mac, ip string, ignore bool) error {
 	ann.Key = key
 	ann.IgnoreReliability = ignore
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.VendorOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+		delete(s.state.ProfileAnnotations[pid], key)
+	} else {
+		s.state.ProfileAnnotations[pid][key] = ann
+	}
+	return s.saveLocked()
+}
+
+// SetHostVendorOverride saves a user-confirmed hardware vendor name for one device
+// (or clears it when vendor is empty to revert to automatic embedded IEEE OUI lookup).
+func (s *Store) SetHostVendorOverride(mac, ip, vendor string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pid := s.activeProfileLocked()
+	if s.state.ProfileAnnotations[pid] == nil {
+		s.state.ProfileAnnotations[pid] = make(map[string]models.HostAnnotation)
+	}
+	key := HostKey(mac, ip)
+	if key == "" {
+		return nil
+	}
+	ann := s.state.ProfileAnnotations[pid][key]
+	ann.Key = key
+	ann.VendorOverride = strings.TrimSpace(vendor)
+	ann.UpdatedAt = time.Now()
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.VendorOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], key)
 	} else {
 		s.state.ProfileAnnotations[pid][key] = ann
@@ -496,7 +524,7 @@ func (s *Store) SetHostParked(mac, ip string, parked bool, note string, notifyOn
 		ann.NotifyOnReturn = false
 	}
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.VendorOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], key)
 	} else {
 		s.state.ProfileAnnotations[pid][key] = ann
@@ -665,7 +693,7 @@ func (s *Store) SetHostUplink(mac, ip, parent, port string) error {
 	ann.UplinkParent = strings.TrimSpace(parent)
 	ann.UplinkPort = strings.TrimSpace(port)
 	ann.UpdatedAt = time.Now()
-	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
+	if ann.Alias == "" && ann.Notes == "" && ann.Group == "" && ann.Color == "" && ann.TypeOverride == "" && ann.VendorOverride == "" && ann.ObservedName == "" && ann.UplinkParent == "" && ann.UplinkPort == "" && !ann.Parked && !ann.Hopping && !ann.IgnoreReliability {
 		delete(s.state.ProfileAnnotations[pid], key)
 	} else {
 		s.state.ProfileAnnotations[pid][key] = ann
@@ -729,6 +757,10 @@ func (s *Store) ApplyAnnotation(h *models.Host) {
 			h.Group = ann.Group
 			h.Color = ann.Color
 			h.TypeOverride = ann.TypeOverride
+			h.VendorOverride = ann.VendorOverride
+			if strings.TrimSpace(ann.VendorOverride) != "" {
+				h.Vendor = strings.TrimSpace(ann.VendorOverride)
+			}
 			h.ObservedName = ann.ObservedName
 			h.UplinkParent = ann.UplinkParent
 			h.UplinkPort = ann.UplinkPort

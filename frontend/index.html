@@ -227,7 +227,7 @@
         <span><strong class="state-pill state-baseline">BASE</strong> Initial known host</span>
         <span><strong class="state-pill state-online">ONLINE</strong> Seen on latest sweep</span>
         <span><strong class="state-pill state-new">NEW</strong> Appeared after baseline</span>
-        <span><strong class="state-pill state-changed">CHANGED</strong> IP, port, or DUP-MAC changed</span>
+        <span><strong class="state-pill state-changed">CHANGED</strong> IP or DUP-MAC changed</span>
         <span><strong class="state-pill state-missing">MISS 1/N</strong> Missed sweep (grace period)</span>
         <span><strong class="state-pill state-offline">OFFLINE</strong> Missed ≥ grace sweeps</span>
         <span><strong class="state-pill state-parked">TEMP</strong> Temporarily removed (hidden by default)</span>
@@ -905,6 +905,33 @@
   </div>
 
   <!-- Temporarily Removed (TEMP) Device Modal -->
+  <!-- On-Demand Online MAC Vendor Cross-Reference Modal -->
+  <div id="macVendorModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Check MAC vendor online">
+    <div class="note-modal" style="width:min(490px,100%)">
+      <div class="note-modal-head">
+        <strong>MAC Vendor Cross-Reference</strong>
+        <button id="mvCloseBtn" type="button" class="btn btn-icon btn-sm" title="Close (Esc)">×</button>
+      </div>
+      <div class="note-modal-body">
+        <div id="mvMeta" class="tag-muted mono" style="font-size:11px">—</div>
+        <div id="mvStatus" class="mv-status">Querying online MAC registries…</div>
+        <div id="mvResults" class="mv-results"></div>
+        <div id="mvCustomWrap" class="form-row hidden" style="margin-top:6px">
+          <label for="mvCustomInput">Or enter custom vendor name</label>
+          <input id="mvCustomInput" type="text" placeholder="e.g. Ubiquiti Inc." />
+        </div>
+        <div class="tag-muted" style="font-size:11px">Runs strictly on demand — ProbeWire never sends MAC addresses online during scans or Watch Mode.</div>
+      </div>
+      <div class="note-modal-foot">
+        <button id="mvRevertBtn" type="button" class="btn hidden" title="Clear saved override and return to embedded IEEE OUI lookup">Revert to Auto</button>
+        <div style="display:flex;gap:6px;margin-left:auto">
+          <button id="mvCancelBtn" type="button" class="btn">Close</button>
+          <button id="mvSaveBtn" type="button" class="btn btn-primary hidden">Keep Selected</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="parkModal" class="note-modal-backdrop hidden" role="dialog" aria-label="Mark device temporarily removed">
     <div class="note-modal" style="width:min(420px,100%)">
       <div class="note-modal-head">
@@ -1131,6 +1158,7 @@
     <button data-ctx="snmp" title="Read-only SNMP v1/v2c query (shown only for routers, switches, APs, printers, NAS &amp; servers)">Query SNMP Info…</button>
     <div class="ctx-sep"></div>
     <button data-ctx="set-type">Set Device Type…</button>
+    <button data-ctx="check-vendor" id="ctxCheckVendorBtn" title="On-demand check against maclookup.app &amp; macvendors.com — asks which name to keep if different">Check MAC Vendor Online…</button>
     <button data-ctx="edit-notes">Edit Name / Notes…</button>
     <button data-ctx="details">Show Details Pane</button>
     <button data-ctx="toggle-mute" id="ctxMuteBtn">Mute Actions for Host</button>
@@ -1237,6 +1265,7 @@
                 <label class="check-row"><input type="checkbox" data-ctx-pref="conflict" checked /> Check IP Conflict</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="snmp" checked /> Query SNMP (when applicable)</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="set-type" checked /> Set Device Type</label>
+                <label class="check-row"><input type="checkbox" data-ctx-pref="check-vendor" checked /> Check MAC Vendor Online</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="edit-notes" checked /> Edit Name / Notes</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="details" checked /> Show Details Pane</label>
                 <label class="check-row"><input type="checkbox" data-ctx-pref="toggle-mute" checked /> Mute Actions for Host</label>

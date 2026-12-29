@@ -47,8 +47,17 @@ func TestHysteresisAndDiffEvents(t *testing.T) {
 	if byIP["192.168.1.3"].MonitorState != "new" {
 		t.Errorf("expected .3 new, got %q", byIP["192.168.1.3"].MonitorState)
 	}
-	if byIP["192.168.1.1"].MonitorState != "changed" {
-		t.Errorf("expected .1 changed, got %q", byIP["192.168.1.1"].MonitorState)
+	if byIP["192.168.1.1"].MonitorState != "online" {
+		t.Errorf("expected .1 to stay online (port changes must not mark device CHANGED), got %q", byIP["192.168.1.1"].MonitorState)
+	}
+	foundPortOpen := false
+	for _, e := range evs {
+		if e.Type == "PORT_OPENED" && e.IP == "192.168.1.1" && e.NewValue == "443" {
+			foundPortOpen = true
+		}
+	}
+	if !foundPortOpen {
+		t.Errorf("expected PORT_OPENED event still recorded for .1:443, got %+v", evs)
 	}
 
 	// Cycle 3: .2 misses a 2nd consecutive cycle -> now OFFLINE
@@ -69,8 +78,8 @@ func TestHysteresisAndDiffEvents(t *testing.T) {
 		t.Errorf("expected HOST_OFFLINE for .2 on cycle 3, got %+v", evs)
 	}
 
-	// Cycle 4: .3 changes IP to .33 -> IP_CHANGED
-	_, evs = tr.Apply(models.ScanSummary{
+	// Cycle 4: .3 changes IP to .33 -> IP_CHANGED and MonitorState == changed
+	hosts, evs = tr.Apply(models.ScanSummary{
 		FinishedAt: now.Add(90 * time.Second),
 		Hosts: []models.Host{
 			{IP: "192.168.1.1", MAC: "AA:AA:AA:00:00:01", OpenPorts: []int{80, 443}},
@@ -85,6 +94,11 @@ func TestHysteresisAndDiffEvents(t *testing.T) {
 	}
 	if !foundIPChange {
 		t.Errorf("expected IP_CHANGED for .3 -> .33, got %+v", evs)
+	}
+	for _, h := range hosts {
+		if h.IP == "192.168.1.33" && h.MonitorState != "changed" {
+			t.Errorf("expected .33 marked changed after IP_CHANGED, got %q", h.MonitorState)
+		}
 	}
 }
 

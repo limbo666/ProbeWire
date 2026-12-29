@@ -551,6 +551,7 @@ function applyCtxMenuVisibility(hiddenList, hostObj) {
     const id = btn.dataset.ctx;
     let hide = hidden.has(id);
     if (!hide && id === 'snmp' && hostObj && !isSnmpApplicable(hostObj)) hide = true;
+    if (!hide && id === 'check-vendor' && hostObj && !(hostObj.mac && hostObj.mac !== '00:00:00:00:00:00')) hide = true;
     btn.classList.toggle('hidden', hide);
   });
   el('ctxColorRow')?.classList.toggle('hidden', hidden.has('colors'));
@@ -1905,6 +1906,106 @@ function renderTableHeader(cols) {
   });
 }
 
+function applyHostBaselineState(h, inBase) {
+  h.inBaseline = inBase;
+  if (inBase) {
+    h.hopping = false;
+    h.monitorState = 'baseline';
+    h.missedCount = 0;
+    h.lastChange = '';
+  } else if (h.monitorState === 'baseline') {
+    h.monitorState = h.online === false ? 'offline' : 'online';
+  }
+}
+
+async function toggleHostBaseline(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  const prev = { inBaseline: h.inBaseline, hopping: h.hopping, monitorState: h.monitorState, missedCount: h.missedCount, lastChange: h.lastChange };
+  const next = !h.inBaseline;
+  applyHostBaselineState(h, next);
+  renderTable();
+  if (state.selectedIP === h.ip) renderInspector();
+  try {
+    await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
+    toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
+  } catch (err) {
+    Object.assign(h, prev);
+    renderTable();
+    if (state.selectedIP === h.ip) renderInspector();
+    toast(`Baseline update failed: ${err}`, 3000);
+  }
+}
+
+async function toggleHostHopping(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  const prev = { inBaseline: h.inBaseline, hopping: h.hopping, monitorState: h.monitorState, lastChange: h.lastChange };
+  const next = !h.hopping;
+  h.hopping = next;
+  if (next) {
+    h.inBaseline = false;
+    h.monitorState = 'hopping';
+    h.lastChange = h.online === false ? 'Hopping (away)' : 'Hopping (online)';
+  } else if (h.monitorState === 'hopping') {
+    h.monitorState = h.online === false ? 'offline' : 'online';
+    h.lastChange = '';
+  }
+  renderTable();
+  if (state.selectedIP === h.ip) renderInspector();
+  try {
+    await getApp()?.SetHostHopping(h.mac || '', h.ip, next);
+    toast(next ? `${h.ip} marked HOP (transient — quiet & skipped by Set Baseline)` : `${h.ip} unmarked from HOP`, 2400);
+  } catch (err) {
+    Object.assign(h, prev);
+    renderTable();
+    if (state.selectedIP === h.ip) renderInspector();
+    toast(`Update failed: ${err}`, 3000);
+  }
+}
+
+async function resetHostRel(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  h.watchSeen = 0;
+  h.watchTotal = 0;
+  h.reliabilityPct = 0;
+  h.reliabilityLabel = '';
+  renderTable();
+  if (state.selectedIP === h.ip) renderInspector();
+  try {
+    await getApp()?.ResetHostReliability(h.mac || '', h.ip);
+    toast(`Reliability stats reset for ${h.ip}`, 2000);
+  } catch (err) {
+    toast(`Reset failed: ${err}`, 3000);
+  }
+}
+
+async function toggleHostIgnoreRel(ip) {
+  const h = state.hosts.get(ip);
+  if (!h) return;
+  const prevIgnore = h.ignoreReliability;
+  const next = !h.ignoreReliability;
+  h.ignoreReliability = next;
+  if (next) {
+    h.watchSeen = 0;
+    h.watchTotal = 0;
+    h.reliabilityPct = 0;
+    h.reliabilityLabel = '';
+  }
+  renderTable();
+  if (state.selectedIP === h.ip) renderInspector();
+  try {
+    await getApp()?.SetHostIgnoreReliability(h.mac || '', h.ip, next);
+    toast(next ? `Stopped reliability tracking for ${h.ip}` : `Resumed reliability tracking for ${h.ip}`, 2200);
+  } catch (err) {
+    h.ignoreReliability = prevIgnore;
+    renderTable();
+    if (state.selectedIP === h.ip) renderInspector();
+    toast(`Update failed: ${err}`, 3000);
+  }
+}
+
 function renderTable() {
   const rows = filteredHosts();
   const tbody = el('hostTableBody');
@@ -1990,7 +2091,7 @@ function renderTable() {
       subnet: `<td class="mono tag-muted">${esc(hostSubnet(h) || '—')}</td>`,
       name: `<td class="name-cell" data-edit-ip="${esc(h.ip)}" title="${rawName ? `${esc(rawName)} — ` : ''}Double-click to edit alias, group, color, type &amp; notes">${nameCell}</td>`,
       mac: `<td class="mono">${esc(h.mac || '—')}${macTags.join('')}</td>`,
-      vendor: `<td title="${esc(h.vendor)}">${esc(h.vendor || '—')}</td>`,
+      vendor: `<td title="${esc(h.vendor)}${h.vendorOverride ? ' (manual override — right-click to check online or revert)' : ''}">${esc(h.vendor || '—')}${h.vendorOverride ? '<span class="type-manual-mark" title="Saved vendor override">*</span>' : ''}</td>`,
       type: `<td><button class="type-cell-btn" data-type-ip="${esc(h.ip)}" title="${h.typeOverride ? 'Manual override — click to edit type or revert to Auto-detect' : 'Click to manually assign device type'}">${esc(h.deviceType || 'unknown')}${h.typeOverride ? '<span class="type-manual-mark">*</span>' : ''}</button></td>`,
       rtt: `<td class="col-num ${rttCls(h.rttMs)}">${rtt}</td>`,
       rel: relCell,
@@ -2010,15 +2111,9 @@ function renderTable() {
   }).join('');
 
   tbody.querySelectorAll('[data-base-ip]').forEach((btn) => {
-    btn.addEventListener('click', async (e) => {
+    btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const h = state.hosts.get(btn.dataset.baseIp);
-      if (!h) return;
-      const next = !h.inBaseline;
-      try {
-        await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
-        toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
-      } catch (err) { toast(`Baseline update failed: ${err}`, 3000); }
+      toggleHostBaseline(btn.dataset.baseIp);
     });
   });
 
@@ -2151,7 +2246,7 @@ function renderInspector() {
     ${kvRow('Alias', esc(h.alias || '—'))}
     ${h.hostname ? kvRow('Name / Source', `${esc(h.hostname)}${h.nameSource ? ` <span class="tag tag-muted">${esc(h.nameSource)}</span>` : ''}`, true) : ''}
     ${kvRow('Group', esc(h.group || '—'))}
-    ${kvRow('Vendor', esc(h.vendor || 'Unknown'))}
+    ${kvRow('Vendor', esc(h.vendor || 'Unknown') + (h.vendorOverride ? ' <span class="tag tag-muted">CUSTOM</span>' : '') + (h.mac && h.mac !== '00:00:00:00:00:00' ? ' <button id="inspCheckVendorBtn" type="button" class="link-mini" title="On-demand check against online MAC vendor registries">Check Online</button>' : ''))}
     ${kvRow('MAC', esc(h.mac || '—') + (h.randomizedMac ? ' <span class="tag tag-priv">PRIV</span>' : '') + (h.duplicateMac ? ' <span class="tag tag-dup-mac">DUP MAC</span>' : '') + (/(ip conflict|conflict:\s*\d)/i.test(h.lastChange || '') ? ' <span class="tag tag-dup-ip">DUP IP</span>' : ''), true)}
     ${kvRow('Device Type', `${esc(conf)}${h.typeReason ? `<br><span class="tag-muted">${esc(h.typeReason)}</span>` : ''}`)}
     ${kvRow('OS Hint / TTL', esc(h.osHint ? `${h.osHint} (TTL ${h.ttl})` : (h.ttl ? `TTL ${h.ttl}` : '—')))}
@@ -2170,25 +2265,11 @@ function renderInspector() {
     await getApp()?.SetHostParked(h.mac || '', h.ip, false, '', false);
     toast(`${h.ip} restored from TEMP`, 2200);
   });
-  el('inspToggleBaseBtn')?.addEventListener('click', async () => {
-    const next = !h.inBaseline;
-    await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
-    toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
-  });
-  el('inspToggleHopBtn')?.addEventListener('click', async () => {
-    const next = !h.hopping;
-    await getApp()?.SetHostHopping(h.mac || '', h.ip, next);
-    toast(next ? `${h.ip} marked HOP (transient — skipped by Set Baseline)` : `${h.ip} unmarked from HOP`, 2400);
-  });
-  el('inspResetRelBtn')?.addEventListener('click', async () => {
-    await getApp()?.ResetHostReliability(h.mac || '', h.ip);
-    toast(`Reliability stats reset for ${h.ip}`, 2000);
-  });
-  el('inspToggleRelBtn')?.addEventListener('click', async () => {
-    const next = !h.ignoreReliability;
-    await getApp()?.SetHostIgnoreReliability(h.mac || '', h.ip, next);
-    toast(next ? `Stopped reliability tracking for ${h.ip}` : `Resumed reliability tracking for ${h.ip}`, 2200);
-  });
+  el('inspCheckVendorBtn')?.addEventListener('click', () => openMacVendorModal(h.ip));
+  el('inspToggleBaseBtn')?.addEventListener('click', () => toggleHostBaseline(h.ip));
+  el('inspToggleHopBtn')?.addEventListener('click', () => toggleHostHopping(h.ip));
+  el('inspResetRelBtn')?.addEventListener('click', () => resetHostRel(h.ip));
+  el('inspToggleRelBtn')?.addEventListener('click', () => toggleHostIgnoreRel(h.ip));
   renderInspectorIPHistory(h);
 
   el('insp-services').innerHTML = `<table class="kv-table">
@@ -2290,6 +2371,108 @@ async function renderInspectorIPHistory(h) {
     toast(`Cleared device history for ${h.ip}`, 2200);
     box.innerHTML = '';
   });
+}
+
+let mvTarget = null;
+function closeMacVendorModal() {
+  mvTarget = null;
+  el('macVendorModal')?.classList.add('hidden');
+}
+
+async function openMacVendorModal(ip) {
+  const h = state.hosts.get(ip);
+  if (!h || !h.mac || h.mac === '00:00:00:00:00:00') {
+    toast('No valid MAC address on this host', 2200);
+    return;
+  }
+  mvTarget = h;
+  el('mvMeta').textContent = `${h.ip}  ·  ${h.mac}${h.randomizedMac ? '  ·  PRIV / Randomized' : ''}${h.vendorOverride ? '  ·  Override active' : ''}`;
+  const statusEl = el('mvStatus');
+  const resultsEl = el('mvResults');
+  const customWrap = el('mvCustomWrap');
+  const saveBtn = el('mvSaveBtn');
+  const revertBtn = el('mvRevertBtn');
+  statusEl.className = 'mv-status';
+  statusEl.textContent = 'Querying online MAC registries (maclookup.app & macvendors.com)…';
+  resultsEl.innerHTML = '';
+  customWrap.classList.add('hidden');
+  el('mvCustomInput').value = '';
+  saveBtn.classList.add('hidden');
+  revertBtn.classList.toggle('hidden', !h.vendorOverride);
+  el('macVendorModal').classList.remove('hidden');
+
+  try {
+    const res = await getApp()?.CheckMACVendorOnline(h.mac, h.vendor || '');
+    if (!mvTarget || mvTarget.ip !== h.ip || !res) return;
+    const matches = res.matches || [];
+    const foundOnline = matches.filter((m) => m.found && m.vendor);
+
+    // Build deduplicated selectable choices (local first, then unique online matches).
+    const seenKeys = new Set();
+    const normKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const localVal = res.localVendor || h.vendor || 'Unknown';
+    seenKeys.add(normKey(localVal));
+
+    let html = `<label class="mv-opt">
+      <input type="radio" name="mvChoice" value="__local__" checked />
+      <div class="mv-opt-body">
+        <div class="mv-opt-title">${esc(localVal)} <span class="tag tag-muted">${h.vendorOverride ? 'CURRENT OVERRIDE' : 'LOCAL IEEE OUI'}</span></div>
+        <div class="mv-opt-sub">Keep what is currently shown in ProbeWire</div>
+      </div>
+    </label>`;
+
+    for (const m of matches) {
+      const meta = [m.source, m.blockType, m.country, m.updated ? `updated ${m.updated}` : ''].filter(Boolean).join(' · ');
+      if (m.found && m.vendor) {
+        const k = normKey(m.vendor);
+        const isDup = seenKeys.has(k);
+        if (!isDup) seenKeys.add(k);
+        if (!isDup) {
+          html += `<label class="mv-opt">
+            <input type="radio" name="mvChoice" value="${esc(m.vendor)}" ${res.different && m.vendor === res.bestOnline ? 'checked' : ''} />
+            <div class="mv-opt-body">
+              <div class="mv-opt-title">${esc(m.vendor)} <span class="tag tag-ok">ONLINE</span></div>
+              <div class="mv-opt-sub">${esc(meta)}</div>
+            </div>
+          </label>`;
+        } else {
+          html += `<div class="mv-opt is-disabled">
+            <div class="mv-opt-body">
+              <div class="mv-opt-title">${esc(m.vendor)} <span class="tag tag-muted">SAME AS ABOVE</span></div>
+              <div class="mv-opt-sub">${esc(meta)}</div>
+            </div>
+          </div>`;
+        }
+      } else {
+        html += `<div class="mv-opt is-disabled">
+          <div class="mv-opt-body">
+            <div class="mv-opt-title">${esc(m.source)} <span class="tag tag-muted">${m.error ? 'ERROR' : 'NOT FOUND'}</span></div>
+            <div class="mv-opt-sub">${esc(m.error || (res.randomized ? 'Randomized / private MAC — not registered to a vendor' : 'No entry found in this registry'))}</div>
+          </div>
+        </div>`;
+      }
+    }
+    resultsEl.innerHTML = html;
+
+    if (res.different) {
+      statusEl.className = 'mv-status is-diff';
+      statusEl.innerHTML = `<strong>Different vendor found online!</strong> Choose which name you want to keep for <span class="mono">${esc(h.mac)}</span>.`;
+      customWrap.classList.remove('hidden');
+      saveBtn.classList.remove('hidden');
+    } else if (foundOnline.length > 0) {
+      statusEl.className = 'mv-status is-match';
+      statusEl.textContent = 'All responding online references match your local vendor.';
+    } else {
+      statusEl.className = 'mv-status';
+      statusEl.textContent = res.randomized
+        ? 'Locally administered / randomized MAC — online registries typically have no vendor entry.'
+        : 'No better online vendor entry found (or registries unreachable).';
+    }
+  } catch (e) {
+    if (!mvTarget || mvTarget.ip !== h.ip) return;
+    statusEl.className = 'mv-status';
+    statusEl.textContent = `Online lookup failed: ${e}`;
+  }
 }
 
 let parkModalTarget = null;
@@ -3557,6 +3740,7 @@ function bindEvents() {
       closeHostRuleModal();
       el('closeConfirmModal')?.classList.add('hidden');
       closeParkModal();
+      closeMacVendorModal();
       el('snapSaveModal')?.classList.add('hidden');
       el('snapCmpModal')?.classList.add('hidden');
       el('newSiteModal')?.classList.add('hidden');
@@ -4245,32 +4429,23 @@ function bindEvents() {
       case 'conflict': runConflictCheck(h.ip); break;
       case 'snmp': switchTab('tools'); await runSNMPQuery(h.ip); break;
       case 'set-type': openTypePicker(h.ip, null); break;
+      case 'check-vendor': openMacVendorModal(h.ip); break;
       case 'edit-notes': openHostNoteModal(h.ip); break;
       case 'details': await setInspectorEnabled(true, true); break;
       case 'toggle-mute': await toggleMuteHostActions(h.ip); break;
       case 'host-rule': openHostRuleModal(h.ip); break;
-      case 'toggle-baseline': {
-        const next = !h.inBaseline;
-        await getApp()?.SetHostInBaseline(h.mac || '', h.ip, next);
-        toast(next ? `${h.ip} added to Baseline` : `${h.ip} removed from Baseline`, 2000);
+      case 'toggle-baseline':
+        await toggleHostBaseline(h.ip);
         break;
-      }
-      case 'toggle-hopping': {
-        const next = !h.hopping;
-        await getApp()?.SetHostHopping(h.mac || '', h.ip, next);
-        toast(next ? `${h.ip} marked HOP (transient — quiet & skipped by Set Baseline)` : `${h.ip} unmarked from HOP`, 2400);
+      case 'toggle-hopping':
+        await toggleHostHopping(h.ip);
         break;
-      }
       case 'reset-rel':
-        await getApp()?.ResetHostReliability(h.mac || '', h.ip);
-        toast(`Reliability stats reset for ${h.ip}`, 2000);
+        await resetHostRel(h.ip);
         break;
-      case 'toggle-rel': {
-        const next = !h.ignoreReliability;
-        await getApp()?.SetHostIgnoreReliability(h.mac || '', h.ip, next);
-        toast(next ? `Stopped reliability tracking for ${h.ip}` : `Resumed reliability tracking for ${h.ip}`, 2200);
+      case 'toggle-rel':
+        await toggleHostIgnoreRel(h.ip);
         break;
-      }
       case 'toggle-park':
         if (h.parked) {
           await getApp()?.SetHostParked(h.mac || '', h.ip, false, '', false);
@@ -4433,6 +4608,46 @@ function bindEvents() {
       ? 'Hiding non-baseline mobile phones & HOP devices'
       : 'Showing all mobile phones & HOP devices', 2200);
     try { await getApp()?.SaveSettings(state.settings); } catch {}
+  });
+
+  // On-demand MAC Vendor Cross-Reference modal
+  el('mvCloseBtn')?.addEventListener('click', closeMacVendorModal);
+  el('mvCancelBtn')?.addEventListener('click', closeMacVendorModal);
+  el('mvRevertBtn')?.addEventListener('click', async () => {
+    if (!mvTarget) return;
+    const t = mvTarget;
+    try {
+      const updated = await getApp()?.SetHostVendorOverride(t.mac || '', t.ip, '');
+      if (updated?.ip) {
+        state.hosts.set(updated.ip, updated);
+        renderTable();
+        if (state.selectedIP === updated.ip) renderInspector();
+      }
+      closeMacVendorModal();
+      toast(`Reverted ${t.ip} vendor to embedded IEEE OUI (${updated?.vendor || 'Auto'})`, 2400);
+    } catch (e) { toast(`Revert failed: ${e}`, 3000); }
+  });
+  el('mvSaveBtn')?.addEventListener('click', async () => {
+    if (!mvTarget) return;
+    const t = mvTarget;
+    const customVal = (el('mvCustomInput')?.value || '').trim();
+    const picked = document.querySelector('input[name="mvChoice"]:checked')?.value || '__local__';
+    if (!customVal && picked === '__local__') {
+      closeMacVendorModal();
+      toast(`Kept local vendor (${t.vendor || 'Unknown'})`, 2000);
+      return;
+    }
+    const finalVendor = customVal || picked;
+    try {
+      const updated = await getApp()?.SetHostVendorOverride(t.mac || '', t.ip, finalVendor);
+      if (updated?.ip) {
+        state.hosts.set(updated.ip, updated);
+        renderTable();
+        if (state.selectedIP === updated.ip) renderInspector();
+      }
+      closeMacVendorModal();
+      toast(`Saved vendor for ${t.ip}: ${finalVendor}`, 2400);
+    } catch (e) { toast(`Save vendor failed: ${e}`, 3000); }
   });
 
   // TEMP (Parked) device controls

@@ -409,13 +409,16 @@ func TestIncrementalBaselineAndHopping(t *testing.T) {
 	if err := s.SetHostIgnoreReliability(h3.MAC, h3.IP, true); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetHostVendorOverride(h3.MAC, h3.IP, "Acme Mobile Inc."); err != nil {
+		t.Fatal(err)
+	}
 
 	reloaded := &Store{path: tmp, state: defaultDiskState(true)}
 	reloaded.load()
-	got := models.Host{IP: h3.IP, MAC: h3.MAC}
+	got := models.Host{IP: h3.IP, MAC: h3.MAC, Vendor: "Unknown"}
 	reloaded.ApplyAnnotation(&got)
-	if !got.Hopping || !got.IgnoreReliability || got.Alias != "Visitor Phone" || got.Color != "teal" {
-		t.Fatalf("expected hopping + ignoreReliability + alias + color persisted across reload, got %+v", got)
+	if !got.Hopping || !got.IgnoreReliability || got.VendorOverride != "Acme Mobile Inc." || got.Vendor != "Acme Mobile Inc." || got.Alias != "Visitor Phone" || got.Color != "teal" {
+		t.Fatalf("expected hopping + ignoreReliability + vendorOverride + alias + color persisted across reload, got %+v", got)
 	}
 	if !reloaded.IsHostInBaseline(pid, h2.MAC, h2.IP) || reloaded.IsHostInBaseline(pid, h1.MAC, h1.IP) {
 		t.Fatalf("expected incremental baseline persisted across reload")

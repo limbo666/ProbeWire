@@ -259,6 +259,80 @@ export namespace diff {
 
 }
 
+export namespace fingerprint {
+	
+	export class OnlineVendorMatch {
+	    source: string;
+	    vendor?: string;
+	    found: boolean;
+	    isPrivate?: boolean;
+	    blockType?: string;
+	    country?: string;
+	    updated?: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OnlineVendorMatch(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.vendor = source["vendor"];
+	        this.found = source["found"];
+	        this.isPrivate = source["isPrivate"];
+	        this.blockType = source["blockType"];
+	        this.country = source["country"];
+	        this.updated = source["updated"];
+	        this.error = source["error"];
+	    }
+	}
+	export class VendorCrossCheck {
+	    mac: string;
+	    randomized: boolean;
+	    localVendor: string;
+	    matches: OnlineVendorMatch[];
+	    different: boolean;
+	    bestOnline?: string;
+	    // Go type: time
+	    checkedAt: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new VendorCrossCheck(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mac = source["mac"];
+	        this.randomized = source["randomized"];
+	        this.localVendor = source["localVendor"];
+	        this.matches = this.convertValues(source["matches"], OnlineVendorMatch);
+	        this.different = source["different"];
+	        this.bestOnline = source["bestOnline"];
+	        this.checkedAt = this.convertValues(source["checkedAt"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace models {
 	
 	export class BackgroundConfig {
@@ -716,6 +790,7 @@ export namespace models {
 	    group?: string;
 	    color?: string;
 	    typeOverride?: string;
+	    vendorOverride?: string;
 	    observedName?: string;
 	    nameSource?: string;
 	    uplinkParent?: string;
@@ -783,6 +858,7 @@ export namespace models {
 	        this.group = source["group"];
 	        this.color = source["color"];
 	        this.typeOverride = source["typeOverride"];
+	        this.vendorOverride = source["vendorOverride"];
 	        this.observedName = source["observedName"];
 	        this.nameSource = source["nameSource"];
 	        this.uplinkParent = source["uplinkParent"];
@@ -823,6 +899,7 @@ export namespace models {
 	    group: string;
 	    color: string;
 	    typeOverride: string;
+	    vendorOverride?: string;
 	    observedName?: string;
 	    uplinkParent?: string;
 	    uplinkPort?: string;
@@ -848,6 +925,7 @@ export namespace models {
 	        this.group = source["group"];
 	        this.color = source["color"];
 	        this.typeOverride = source["typeOverride"];
+	        this.vendorOverride = source["vendorOverride"];
 	        this.observedName = source["observedName"];
 	        this.uplinkParent = source["uplinkParent"];
 	        this.uplinkPort = source["uplinkPort"];

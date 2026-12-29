@@ -90,7 +90,7 @@ Watch Mode runs repeated non-overlapping scans so you can spot devices arriving,
    - **Cycle #1** sets your baseline (`BASE`).
    - Subsequent cycles highlight **entire rows** for attention:
      - **`NEW`** *(amber)* — host appeared after baseline
-     - **`CHANGED`** *(blue)* — IP, open ports, or duplicate-MAC conflict changed
+     - **`CHANGED`** *(blue)* — IP or duplicate-MAC conflict changed *(port opens/closes still log in **Events** without flagging the host `CHANGED`)*
      - **`MISS 1/N`** *(orange)* — missed a sweep, still within grace cycles (prevents Wi-Fi sleep flapping!)
      - **`OFFLINE`** *(red)* — missed `≥ Grace Cycles` consecutive sweeps
 3. Click **Set Baseline** anytime to lock the currently online non-`TEMP`, non-`HOP` devices as the new reference state. Or click the **`✓`** column on any single row (or right-click → **Add/Remove from Baseline**) to build/adjust your Baseline **one device at a time** without overwriting the whole list.

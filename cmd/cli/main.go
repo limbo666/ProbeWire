@@ -21,6 +21,7 @@ import (
 	"github.com/probewire/probewire/internal/diff"
 	"github.com/probewire/probewire/internal/discovery/lan"
 	"github.com/probewire/probewire/internal/export"
+	"github.com/probewire/probewire/internal/fingerprint"
 	"github.com/probewire/probewire/internal/models"
 	"github.com/probewire/probewire/internal/monitor"
 	"github.com/probewire/probewire/internal/netdiag"
@@ -165,12 +166,40 @@ func main() {
 		_ = w.Flush()
 
 	case "oui":
+		fs := flag.NewFlagSet("oui", flag.ExitOnError)
+		online := fs.Bool("online", false, "Cross-reference against online registries (maclookup.app & macvendors.com)")
 		if len(os.Args) < 3 {
-			fatal(fmt.Errorf("usage: probewire-cli oui <MAC>"))
+			fatal(fmt.Errorf("usage: probewire-cli oui <MAC> [--online]"))
 		}
-		vendor, isRand := eng.LookupMAC(os.Args[2])
+		macArg := os.Args[2]
+		_ = fs.Parse(os.Args[3:])
+		vendor, isRand := eng.LookupMAC(macArg)
 		fmt.Printf("MAC:        %s\nVendor:     %s\nRandomized: %v\nOUI DB:     %d entries\n",
-			os.Args[2], vendor, isRand, eng.OUICount())
+			macArg, vendor, isRand, eng.OUICount())
+		if *online {
+			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			xc := fingerprint.CheckVendorOnline(ctx, macArg, vendor)
+			fmt.Println("\nOnline Cross-Reference:")
+			for _, m := range xc.Matches {
+				if m.Found {
+					extra := strings.TrimSpace(strings.Join([]string{m.BlockType, m.Country, m.Updated}, " · "))
+					if extra != "" {
+						extra = " (" + extra + ")"
+					}
+					fmt.Printf("  %-15s %s%s\n", m.Source+":", m.Vendor, extra)
+				} else if m.Error != "" {
+					fmt.Printf("  %-15s ERROR (%s)\n", m.Source+":", m.Error)
+				} else {
+					fmt.Printf("  %-15s not found\n", m.Source+":")
+				}
+			}
+			if xc.Different {
+				fmt.Printf("Result:     DIFFERENT (best online: %s)\n", xc.BestOnline)
+			} else if xc.BestOnline != "" {
+				fmt.Println("Result:     MATCHES local IEEE OUI")
+			}
+		}
 
 	case "subnet":
 		if len(os.Args) < 3 {
@@ -1283,7 +1312,7 @@ Usage:
   probewire-cli diag <IP|host> [--count 0] [--interval 1000] [--timeout 1000] [--arp=true] [--port 80]
   probewire-cli ping <IP> [--count 4] [--timeout 800]
   probewire-cli wol <MAC> [--broadcast 255.255.255.255] [--port 9]
-  probewire-cli oui <MAC>
+  probewire-cli oui <MAC> [--online]
   probewire-cli subnet <CIDR>
   probewire-cli version`+"\n", version.Version)
 }

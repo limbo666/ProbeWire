@@ -3,6 +3,7 @@
 import {topology} from '../models';
 import {models} from '../models';
 import {conflict} from '../models';
+import {fingerprint} from '../models';
 import {diff} from '../models';
 import {netfp} from '../models';
 import {actions} from '../models';
@@ -19,6 +20,8 @@ export function BuildTopology():Promise<topology.Graph>;
 export function CalcSubnet(arg1:string):Promise<models.SubnetInfo>;
 
 export function CheckIPConflict(arg1:string,arg2:number):Promise<conflict.Report>;
+
+export function CheckMACVendorOnline(arg1:string,arg2:string):Promise<fingerprint.VendorCrossCheck>;
 
 export function CheckWindowsConflictEvents():Promise<string>;
 
@@ -205,6 +208,8 @@ export function SetHostInBaseline(arg1:string,arg2:string,arg3:boolean):Promise<
 export function SetHostParked(arg1:string,arg2:string,arg3:boolean,arg4:string,arg5:boolean):Promise<void>;
 
 export function SetHostUplink(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function SetHostVendorOverride(arg1:string,arg2:string,arg3:string):Promise<models.Host>;
 
 export function SetIPShared(arg1:string,arg2:boolean,arg3:string):Promise<void>;
 

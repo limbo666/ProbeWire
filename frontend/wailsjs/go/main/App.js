@@ -18,6 +18,10 @@ export function CheckIPConflict(arg1, arg2) {
   return window['go']['main']['App']['CheckIPConflict'](arg1, arg2);
 }
 
+export function CheckMACVendorOnline(arg1, arg2) {
+  return window['go']['main']['App']['CheckMACVendorOnline'](arg1, arg2);
+}
+
 export function CheckWindowsConflictEvents() {
   return window['go']['main']['App']['CheckWindowsConflictEvents']();
 }
@@ -388,6 +392,10 @@ export function SetHostParked(arg1, arg2, arg3, arg4, arg5) {
 
 export function SetHostUplink(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SetHostUplink'](arg1, arg2, arg3, arg4);
+}
+
+export function SetHostVendorOverride(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetHostVendorOverride'](arg1, arg2, arg3);
 }
 
 export function SetIPShared(arg1, arg2, arg3) {
